@@ -237,8 +237,11 @@ public class LaporanSiswaService {
      * habis (pola yang sama dengan ekspor stok, kerugian stok, dan pembatalan)
      * agar berkas tidak terpotong senyap.
      *
-     * <p>Urutan query sudah stabil ({@code waktu DESC, id DESC}), jadi offset
-     * per halaman tidak menyebabkan baris terlewat atau ganda.
+     * <p>Urutan query stabil ({@code waktu DESC, id DESC}) sehingga halaman tidak
+     * saling tumpang tindih untuk dataset yang tidak berubah selama ekspor.
+     * Mutasi baru yang masuk saat ekspor berjalan tetap dapat menggeser offset —
+     * keterbatasan paginasi berbasis offset yang sama dengan ekspor stok dan
+     * pembatalan, bukan jaminan snapshot.
      *
      * @param pageable nomor halaman &amp; ukuran (pemanggil menentukan batas)
      */

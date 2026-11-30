@@ -36,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -280,7 +281,7 @@ public class LaporanExportService {
                 case KARTU_STOK -> eksporKartuStok(sekolahId, menuId, label);
                 case SETORAN_TU -> eksporSetoran(sekolahId, tanggal, label);
                 case PER_SISWA -> eksporPerSiswa(sekolahId, siswaId, tanggal, dari, sampai, label);
-                case RIWAYAT_TRANSAKSI -> eksporRiwayatTransaksi(sekolahId, tanggal, dari, sampai, label);
+                case RIWAYAT_TRANSAKSI -> eksporRiwayatTransaksi(sekolahId, tanggal, dari, sampai);
             };
         catatAuditEkspor(sekolahId, jenis, label, hasil.namaBerkas());
             return hasil;
@@ -653,14 +654,25 @@ public class LaporanExportService {
      * audit/rekonsiliasi: di sini seluruh halaman dijelajah agar tidak ada baris
      * yang hilang tanpa penanda (pola yang sama dengan ekspor stok, kerugian
      * stok, dan pembatalan).
+     *
+     * <p><b>SEC-03 (#388):</b> karena cap 500 baris dihapus di jalur ini,
+     * periode <b>wajib</b> dibatasi di sini lewat {@link LaporanHelper#rentang} —
+     * tanpa periode → hari ini, rentang terbalik atau &gt; {@code MAKS_HARI}
+     * (366 hari) → 400. Tanpa ini, permintaan tanpa parameter akan menjelajah
+     * seluruh riwayat tenant (full scan) dan berkas bisa menghabiskan memori.
+     * Rentang efektif yang sama dipakai untuk data <b>dan</b> label metadata
+     * agar isi berkas tidak berbeda dari periode yang tertulis.
      */
     private HasilEkspor eksporRiwayatTransaksi(Long sekolahId, LocalDate tgl, OffsetDateTime dari,
-                                               OffsetDateTime sampai, String label) {
+                                               OffsetDateTime sampai) {
+        OffsetDateTime[] rentang = LaporanHelper.rentang(jam, tgl, dari, sampai);
+        String label = labelPeriodeEfektif(rentang[0], rentang[1]);
+
         List<LaporanRiwayatKeseluruhanItem> data = new ArrayList<>();
         int nomorHalaman = 0;
         List<LaporanRiwayatKeseluruhanItem> halaman;
         do {
-            halaman = siswa.riwayatKeseluruhan(sekolahId, tgl, dari, sampai,
+            halaman = siswa.riwayatKeseluruhan(sekolahId, null, rentang[0], rentang[1],
                     PageRequest.of(nomorHalaman, UkuranHalaman.UKURAN_MAKS));
             data.addAll(halaman);
             nomorHalaman++;
@@ -724,6 +736,23 @@ public class LaporanExportService {
         }
         LocalDate tgl = (tanggal != null) ? tanggal : jam.hariIni();
         return tgl.format(FMT_TANGGAL);
+    }
+
+    /**
+     * Label periode untuk berkas yang datanya sudah dibatasi ke rentang efektif
+     * ({@link LaporanHelper#rentang}) — supaya metadata "Periode Laporan" selalu
+     * cocok dengan isi berkas (SEC-03, #465).
+     *
+     * <p>Rentang satu hari penuh ditulis sebagai tanggal saja ({@code 27-11-2026});
+     * selain itu ditulis lengkap dengan jam agar batas atas setengah terbuka
+     * tidak menyesatkan.
+     */
+    private static String labelPeriodeEfektif(OffsetDateTime awal, OffsetDateTime akhir) {
+        boolean satuHariPenuh = akhir.equals(awal.plusDays(1))
+                && LocalTime.MIDNIGHT.equals(awal.toLocalTime());
+        return satuHariPenuh
+                ? FMT_TANGGAL.format(awal)
+                : FMT.format(awal) + " s/d " + FMT.format(akhir);
     }
 
     private static Object nvl(Object v) {

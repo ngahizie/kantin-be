@@ -5,6 +5,8 @@ import com.asqi.scholia_kantin_be.enums.AktorKantin;
 import com.asqi.scholia_kantin_be.enums.JenisLaporan;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.lang.reflect.Method;
 import java.time.LocalDate;
@@ -71,6 +73,29 @@ class AksesLaporanTest {
                     .isNotEmpty();
         }
         assertThat(AksesLaporan.boleh(null, AktorKantin.TU_SEKOLAH)).isFalse();
+    }
+
+    /**
+     * Matriks ekspor (issue #465): satu uji terparameterisasi untuk <b>setiap</b>
+     * {@link JenisLaporan} × {@link AktorKantin}. Inilah matriks yang menentukan
+     * 200 vs 403 di {@code GET /api/laporan/ekspor}, jadi tidak boleh hanya
+     * tersebar di beberapa uji contoh.
+     */
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(JenisLaporan.class)
+    @DisplayName("matriks ekspor: hanya peran terdaftar yang boleh, peran null fail-closed")
+    void matriksEksporPerJenis(JenisLaporan jenis) {
+        Set<AktorKantin> diizinkan = AksesLaporan.peran(jenis);
+        assertThat(diizinkan).as("jenis %s wajib punya peran", jenis).isNotEmpty();
+
+        for (AktorKantin peran : AktorKantin.values()) {
+            assertThat(AksesLaporan.boleh(jenis, peran))
+                    .as("ekspor %s untuk peran %s", jenis, peran)
+                    .isEqualTo(diizinkan.contains(peran));
+        }
+        assertThat(AksesLaporan.boleh(jenis, null))
+                .as("%s: peran null harus fail-closed", jenis)
+                .isFalse();
     }
 
     @Test
