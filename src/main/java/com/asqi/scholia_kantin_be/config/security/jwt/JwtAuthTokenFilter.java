@@ -122,15 +122,17 @@ public class JwtAuthTokenFilter extends OncePerRequestFilter {
                 return;
             }
 
-            if (!idleSesi.aktif(hasil.claims(), token, hasil.sumber())) {
-                tolak(response, 401, "Sesi berakhir karena tidak ada aktivitas "
-                        + idleSesi.detik() + " detik. Silakan masuk kembali.");
-                return;
-            }
-            idleSesi.segarkan(hasil.claims(), token, hasil.sumber());
-
             if (identitas.getUserId() == null || identitas.getUserId().isBlank()) {
                 tolak(response, 401, "Token tidak memuat identitas pengguna");
+                return;
+            }
+
+            // Idle: cek + segarkan atomik dalam satu round-trip Redis. Dijalankan
+            // setelah identitas tervalidasi agar request cacat tidak memperpanjang
+            // sesi (review PR #463).
+            if (!idleSesi.periksaDanSegarkan(hasil.claims(), token, hasil.sumber())) {
+                tolak(response, 401, "Sesi berakhir karena tidak ada aktivitas "
+                        + idleSesi.detik() + " detik. Silakan masuk kembali.");
                 return;
             }
 
