@@ -21,7 +21,7 @@
 
 | Method | Path | Peran | Keterangan |
 |---|---|---|---|
-| `GET` | `/api/auth/me` | semua (terautentikasi) | Identitas + tenant + peran + sumber dari token (diagnostik sesi FE) |
+| `GET` | `/api/auth/me` | semua (terautentikasi) | Identitas + tenant + peran + sumber dari token (diagnostik sesi FE). Respons memuat `idleTimeoutSeconds` (batas auto-logout idle) supaya FE tidak hardcode angkanya (#463) |
 | `POST` | `/api/auth/cabut` | TU, admin | Cabut token pemanggil (blacklist Redis, TTL = sisa umur token) |
 
 > kantin-be **tanpa login sendiri** (ADR-0002) — token RS256 dari SKOOLIA.

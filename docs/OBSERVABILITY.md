@@ -144,6 +144,29 @@ Redis mati bersifat fail-open, mengikuti keputusan pilot yang sama dengan
 blacklist token. Konsekuensinya, saat Redis mati pengecekan idle tidak
 ditegakkan di server; timer frontend tetap berjalan.
 
+**Metrik (tindak lanjut review #463):**
+
+| Metrik Prometheus | Arti | Ambang yang disarankan |
+|---|---|---|
+| `kantin_auth_idle_ditolak_total` | request dihentikan 401 karena idle | lonjakan tiba-tiba = batas terlalu pendek atau jam server bergeser |
+| `kantin_auth_idle_fail_open_total` | pengecekan idle dilewati karena Redis gagal | **> 0 selama 5 menit** = auto-logout tidak sedang ditegakkan |
+
+```yaml
+      - alert: IdleFailOpenAktif
+        expr: increase(kantin_auth_idle_fail_open_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pengecekan idle dilewati (Redis gagal) — auto-logout tidak aktif"
+```
+
+**Batasan yang perlu diketahui (belum diperbaiki di PR ini):** idle dihitung dari
+*request*, bukan dari interaksi pengguna. Selama FE masih mengirim request
+berkala (polling status sesi, heartbeat, atau refresh data berkala) lebih rapat
+dari batas idle, sesi tidak akan pernah kedaluwarsa. Sebelum menurunkan batas,
+pastikan tidak ada polling ber-JWT dengan interval di bawah batas tersebut, atau
+kecualikan endpoint polling dari penyegaran idle.
+
 ## 5. Konfigurasi
 
 | Properti | Default | Fungsi |

@@ -16,17 +16,18 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Auto-logout idle pada filter JWT (semua peran).
- *
- * <p>Bila kunci idle Redis sudah habis, request ditolak 401 walaupun token JWT
- * sendiri masih berlaku. Filter tidak boleh meneruskan request ke controller.
+ * Auto-logout idle pada filter JWT (semua peran) — termasuk tindak lanjut
+ * review PR #463: filter hanya memanggil <b>satu</b> metode idle
+ * ({@code periksaDanSegarkan}) dan baru setelah identitas tervalidasi.
  */
 class JwtAuthTokenFilterIdleTest {
     private KantinJwtDecoder decoder;
@@ -60,9 +61,9 @@ class JwtAuthTokenFilterIdleTest {
     }
 
     @Test
-    @DisplayName("kunci idle habis → 401 dan request tidak diteruskan")
+    @DisplayName("idle melewati batas → 401 dan request tidak diteruskan")
     void idleHabisDitolak() throws Exception {
-        when(idleSesi.aktif(claims, "tok", SumberToken.ADMIN)).thenReturn(false);
+        when(idleSesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).thenReturn(false);
         when(idleSesi.detik()).thenReturn(120L);
 
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -78,18 +79,34 @@ class JwtAuthTokenFilterIdleTest {
     }
 
     @Test
-    @DisplayName("kunci idle aktif → TTL disegarkan dan request diteruskan")
-    void idleAktifDisegarkan() throws Exception {
-        when(idleSesi.aktif(claims, "tok", SumberToken.ADMIN)).thenReturn(true);
+    @DisplayName("sesi aktif → satu panggilan idle (cek+segarkan) dan request diteruskan")
+    void idleAktifSatuPanggilan() throws Exception {
+        when(idleSesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).thenReturn(true);
 
         MockHttpServletResponse response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
 
         filter.doFilter(request(), response, chain);
 
-        verify(idleSesi).segarkan(claims, "tok", SumberToken.ADMIN);
-        verify(chain).doFilter(org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any());
+        // Satu round-trip: tidak ada panggilan segarkan terpisah.
+        verify(idleSesi).periksaDanSegarkan(claims, "tok", SumberToken.ADMIN);
+        verify(chain).doFilter(any(), any());
         assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("token tanpa identitas ditolak sebelum menyentuh sesi idle")
+    void tanpaIdentitasTidakMenyentuhIdle() throws Exception {
+        when(resolver.bangun(claims, SumberToken.ADMIN)).thenReturn(
+                IdentitasKantin.builder().userId(" ").peran(AktorKantin.PETUGAS_KANTIN).build());
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        filter.doFilter(request(), response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        verify(idleSesi, never()).periksaDanSegarkan(any(), any(), any());
+        verifyNoInteractions(chain);
     }
 }

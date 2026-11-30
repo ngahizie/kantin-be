@@ -1,43 +1,47 @@
 package com.asqi.scholia_kantin_be.security.idle;
 
+import com.asqi.scholia_kantin_be.component.metrics.MetrikSesiIdle;
 import com.asqi.scholia_kantin_be.enums.SumberToken;
 import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 
-import java.time.Duration;
 import java.util.Date;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
  * Sesi idle berbasis Redis (auto-logout semua peran).
  *
- * <p>Request pertama boleh membuat kunci. Setelah itu, perbandingan cap waktu
- * menentukan logout. Redis yang mati harus fail-open agar kasir tetap berjalan.
+ * <p>Unit test ini memalsukan eksekusi skrip: yang diuji adalah kontrak di sisi
+ * Java — bentuk kunci, TTL yang dikirim, satu round-trip, fail-open, dan metrik.
+ * Semantik skripnya sendiri (bandingkan cap waktu, jangan sentuh saat kedaluwarsa)
+ * diuji terhadap Redis nyata di {@code IdleSesiRedisIT}.
  */
 class IdleSesiRedisTest {
 
     private StringRedisTemplate redis;
-    @SuppressWarnings("unchecked")
-    private final ValueOperations<String, String> ops = mock(ValueOperations.class);
+    private MetrikSesiIdle metrik;
     private IdleSesiRedis sesi;
     private Claims claims;
 
     @BeforeEach
     void siap() {
         redis = mock(StringRedisTemplate.class);
-        when(redis.opsForValue()).thenReturn(ops);
-        sesi = new IdleSesiRedis(redis, 120L);
+        metrik = mock(MetrikSesiIdle.class);
+        sesi = new IdleSesiRedis(redis, 120L, metrik);
         claims = mock(Claims.class);
         when(claims.get("jti", String.class)).thenReturn("abc-123");
     }
@@ -64,54 +68,64 @@ class IdleSesiRedisTest {
     }
 
     @Test
-    @DisplayName("segarkan menyimpan cap waktu dan TTL maksimal sisa umur token")
-    void segarkanMenyimpanCapWaktu() {
+    @DisplayName("batas idle dibaca dari konfigurasi")
+    void detikDariKonfigurasi() {
+        assertThat(sesi.detik()).isEqualTo(120L);
+    }
+
+    @Test
+    @DisplayName("satu round-trip: skrip dipanggil sekali dengan batas & TTL")
+    void satuRoundTrip() {
         when(claims.getExpiration()).thenReturn(new Date(System.currentTimeMillis() + 600_000));
+        when(redis.execute(any(), anyList(), any(), any(), any())).thenReturn(1L);
 
-        sesi.segarkan(claims, "tok", SumberToken.ADMIN);
+        assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
 
-        var nilai = org.mockito.ArgumentCaptor.forClass(String.class);
-        var ttl = org.mockito.ArgumentCaptor.forClass(Duration.class);
-        verify(ops).set(eq("idle:admin:abc-123"), nilai.capture(), ttl.capture());
-        assertThat(Long.parseLong(nilai.getValue())).isPositive();
-        assertThat(ttl.getValue().toSeconds()).isBetween(599L, 600L);
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<String>> kunci =
+                org.mockito.ArgumentCaptor.forClass(List.class);
+        var sekarang = org.mockito.ArgumentCaptor.forClass(String.class);
+        var batas = org.mockito.ArgumentCaptor.forClass(String.class);
+        var ttl = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(redis, times(1)).execute(any(), kunci.capture(), sekarang.capture(),
+                batas.capture(), ttl.capture());
+
+        assertThat(kunci.getValue()).containsExactly("idle:admin:abc-123");
+        assertThat(Long.parseLong(batas.getValue())).isEqualTo(120_000L);
+        assertThat(Long.parseLong(ttl.getValue())).isBetween(599_000L, 600_000L);
+        verify(metrik, never()).ditolak();
+        verify(metrik, never()).failOpen();
     }
 
     @Test
-    @DisplayName("kunci belum ada → sesi baru dan langsung dibuat")
-    void kunciBelumAdaSesiBaru() {
-        when(ops.get("idle:admin:abc-123")).thenReturn(null);
+    @DisplayName("skrip menjawab 0 (idle) → ditolak dan metrik ditolak naik")
+    void idleDitolak() {
+        when(redis.execute(any(), anyList(), any(), any(), any())).thenReturn(0L);
 
-        assertThat(sesi.aktif(claims, "tok", SumberToken.ADMIN)).isTrue();
-        verify(ops).set(eq("idle:admin:abc-123"), anyString(), any(Duration.class));
+        assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isFalse();
+        verify(metrik).ditolak();
     }
 
     @Test
-    @DisplayName("cap waktu lebih tua dari 120 detik → sesi tidak aktif")
-    void capWaktuLamaTidakAktif() {
-        when(ops.get("idle:admin:abc-123"))
-                .thenReturn(String.valueOf(System.currentTimeMillis() - 121_000));
-
-        assertThat(sesi.aktif(claims, "tok", SumberToken.ADMIN)).isFalse();
-    }
-
-    @Test
-    @DisplayName("cap waktu baru → sesi aktif")
-    void capWaktuBaruAktif() {
-        when(ops.get("idle:admin:abc-123"))
-                .thenReturn(String.valueOf(System.currentTimeMillis() - 5_000));
-
-        assertThat(sesi.aktif(claims, "tok", SumberToken.ADMIN)).isTrue();
-    }
-
-    @Test
-    @DisplayName("Redis mati → fail-open, sesi dianggap aktif")
+    @DisplayName("Redis mati → fail-open, sesi dianggap aktif, metrik fail-open naik")
     void redisMatiFailOpen() {
-        when(ops.get(anyString())).thenThrow(new RuntimeException("down"));
+        when(redis.execute(any(), anyList(), any(), any(), any()))
+                .thenThrow(new RuntimeException("down"));
 
-        assertThat(sesi.aktif(claims, "tok", SumberToken.ADMIN)).isTrue();
-        org.assertj.core.api.Assertions.assertThatCode(
-                () -> sesi.segarkan(claims, "tok", SumberToken.ADMIN))
-                .doesNotThrowAnyException();
+        assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
+        verify(metrik).failOpen();
+    }
+
+    @Test
+    @DisplayName("tanpa exp, TTL memakai cadangan 24 jam")
+    void tanpaExpTtlCadangan() {
+        when(claims.getExpiration()).thenReturn(null);
+        when(redis.execute(any(), anyList(), any(), any(), any())).thenReturn(1L);
+
+        sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN);
+
+        var ttl = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(redis).execute(any(), anyList(), anyString(), anyString(), ttl.capture());
+        assertThat(Long.parseLong(ttl.getValue())).isEqualTo(24L * 60 * 60 * 1000);
     }
 }
