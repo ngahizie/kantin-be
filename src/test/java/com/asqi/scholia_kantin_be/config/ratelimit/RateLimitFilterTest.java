@@ -62,6 +62,16 @@ class RateLimitFilterTest {
     }
 
     @Test
+    @DisplayName("shim login dev /api/v1/auth juga memakai batas auth")
+    void kategoriAuthShimDev() throws Exception {
+        when(limiter.periksa(eq("auth"), anyString(), eq(20)))
+                .thenReturn(new RateLimiterRedis.Hasil(true, 1, 20));
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        filter.doFilter(req("/api/v1/auth/login"), res, mock(FilterChain.class));
+        assertThat(res.getStatus()).isEqualTo(200);
+        assertThat(res.getHeader("X-RateLimit-Limit")).isEqualTo("20");
+    }
+    @Test
     @DisplayName("mutasi kasir memakai batas sensitif")
     void kategoriSensitif() throws Exception {
         when(limiter.periksa(eq("sensitif"), anyString(), eq(60)))

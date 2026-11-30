@@ -127,7 +127,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private Kategori tentukanKategori(String method, String path) {
-        if (path.startsWith("/api/auth")) {
+        if (path.startsWith("/api/auth") || path.startsWith("/api/v1/auth")) {
             return Kategori.AUTH;
         }
         // Operasi mutasi bernilai uang/stok/katalog → ketat; GET/HEAD tetap limit umum.
