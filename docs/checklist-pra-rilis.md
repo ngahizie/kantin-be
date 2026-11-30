@@ -131,6 +131,11 @@ request **429** ⇒ kantin berhenti melayani.
 - [x] `KANTIN_RATE_LIMIT_TRUSTED_PROXIES` diisi **hanya bila** ada reverse proxy
       (lihat §C; kosong bila tanpa proxy) ✅
 - [x] Catat postur final di tiket deploy: `fail-open` ✅ → `fail-open` (pilot)
+- [ ] `KANTIN_AUTH_IDLE_TIMEOUT_SECONDS` sudah diset sesuai hasil uji. Default
+      `120` detik (2 menit) hanya untuk uji cepat; nilai produksi belum diputuskan.
+      Auto-logout berlaku untuk semua peran, termasuk kasir. Uji dengan diam
+      selama batas tersebut lalu pastikan request berikutnya kembali 401.
+
 
 > ⚠️ **Jangan menyalin `KANTIN_RATE_LIMIT_ENABLED=false`.** Nilai itu hanya dipakai
 > `.github/workflows/uji-beban-nightly.yml` untuk uji beban; di produksi rate limit

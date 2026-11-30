@@ -25,4 +25,6 @@ public class KonteksResponse {
 
     /** Apakah token sudah membawa konteks sekolah (false = modul tenant tertutup). */
     private boolean punyaSekolah;
+    /** Batas idle auto-logout dalam detik, dibaca FE untuk timer peringatan. */
+    private long idleTimeoutSeconds;
 }
