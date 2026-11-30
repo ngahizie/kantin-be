@@ -5,6 +5,8 @@ import com.asqi.scholia_kantin_be.enums.AktorKantin;
 import com.asqi.scholia_kantin_be.enums.JenisLaporan;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.lang.reflect.Method;
 import java.time.LocalDate;
@@ -58,7 +60,9 @@ class AksesLaporanTest {
             new Endpoint("riwayatSiswa", JenisLaporan.PER_SISWA,
                     Long.class, OffsetDateTime.class, OffsetDateTime.class),
             new Endpoint("setoranTu", JenisLaporan.SETORAN_TU, PERIODE),
-            new Endpoint("kartuStok", JenisLaporan.KARTU_STOK, Long.class, Integer.class));
+            new Endpoint("kartuStok", JenisLaporan.KARTU_STOK, Long.class, Integer.class),
+            new Endpoint("riwayatKeseluruhan", JenisLaporan.RIWAYAT_TRANSAKSI,
+                    LocalDate.class, OffsetDateTime.class, OffsetDateTime.class, int.class));
 
     @Test
     @DisplayName("peta PRD §9.5 lengkap untuk semua jenis laporan (fail-closed bila tak terdaftar)")
@@ -69,6 +73,29 @@ class AksesLaporanTest {
                     .isNotEmpty();
         }
         assertThat(AksesLaporan.boleh(null, AktorKantin.TU_SEKOLAH)).isFalse();
+    }
+
+    /**
+     * Matriks ekspor (issue #465): satu uji terparameterisasi untuk <b>setiap</b>
+     * {@link JenisLaporan} × {@link AktorKantin}. Inilah matriks yang menentukan
+     * 200 vs 403 di {@code GET /api/laporan/ekspor}, jadi tidak boleh hanya
+     * tersebar di beberapa uji contoh.
+     */
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(JenisLaporan.class)
+    @DisplayName("matriks ekspor: hanya peran terdaftar yang boleh, peran null fail-closed")
+    void matriksEksporPerJenis(JenisLaporan jenis) {
+        Set<AktorKantin> diizinkan = AksesLaporan.peran(jenis);
+        assertThat(diizinkan).as("jenis %s wajib punya peran", jenis).isNotEmpty();
+
+        for (AktorKantin peran : AktorKantin.values()) {
+            assertThat(AksesLaporan.boleh(jenis, peran))
+                    .as("ekspor %s untuk peran %s", jenis, peran)
+                    .isEqualTo(diizinkan.contains(peran));
+        }
+        assertThat(AksesLaporan.boleh(jenis, null))
+                .as("%s: peran null harus fail-closed", jenis)
+                .isFalse();
     }
 
     @Test
@@ -109,6 +136,13 @@ class AksesLaporanTest {
                 .containsExactlyInAnyOrder(AktorKantin.TU_SEKOLAH, AktorKantin.ADMIN_SEKOLAH);
         assertThat(AksesLaporan.peran(JenisLaporan.SETORAN_TU))
                 .containsExactly(AktorKantin.TU_SEKOLAH);
+
+        // SEC-RIW-03 (#398): riwayat transaksi keseluruhan — Bendahara, Admin,
+        // Pengelola, Kepsek (sama dengan @PerluPeran endpoint datanya).
+        assertThat(AksesLaporan.peran(JenisLaporan.RIWAYAT_TRANSAKSI))
+                .as("RIWAYAT_TRANSAKSI: Bendahara, Admin, Pengelola, Kepsek")
+                .containsExactlyInAnyOrder(AktorKantin.TU_SEKOLAH, AktorKantin.ADMIN_SEKOLAH,
+                        AktorKantin.PENGELOLA_KANTIN, AktorKantin.KEPSEK);
     }
 
     @Test

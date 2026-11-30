@@ -55,6 +55,19 @@ public final class AksesLaporan {
     /** Setoran kas TU: hanya Bendahara (PRD §9.5). */
     private static final Set<AktorKantin> SETORAN = EnumSet.of(AktorKantin.TU_SEKOLAH);
 
+    /**
+     * Riwayat transaksi keseluruhan (semua subjek): Bendahara, Admin, Pengelola,
+     * Kepsek — cermin {@code @PerluPeran} pada
+     * {@code GET /api/laporan/transaksi-keseluruhan} (SEC-RIW-03, issue #398).
+     *
+     * <p>Sengaja dipisah dari {@link #PENJUALAN} walau isinya sama saat ini:
+     * baris PRD untuk laporan ini belum eksplisit, jadi perubahan hak akses
+     * endpoint riwayat tidak boleh otomatis mengubah hak akses penjualan.
+     */
+    private static final Set<AktorKantin> RIWAYAT_TRANSAKSI = EnumSet.of(
+            AktorKantin.TU_SEKOLAH, AktorKantin.ADMIN_SEKOLAH,
+            AktorKantin.PENGELOLA_KANTIN, AktorKantin.KEPSEK);
+
     private static final Map<JenisLaporan, Set<AktorKantin>> PETA;
 
     static {
@@ -74,6 +87,7 @@ public final class AksesLaporan {
         peta.put(JenisLaporan.PEMBATALAN, BENDAHARA_ADMIN);
         peta.put(JenisLaporan.PER_SISWA, BENDAHARA_ADMIN);
         peta.put(JenisLaporan.SETORAN_TU, SETORAN);
+        peta.put(JenisLaporan.RIWAYAT_TRANSAKSI, RIWAYAT_TRANSAKSI);
         PETA = Collections.unmodifiableMap(peta);
     }
 

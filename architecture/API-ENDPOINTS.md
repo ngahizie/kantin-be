@@ -205,12 +205,13 @@
 
 > **`JenisLaporan` (16 jenis ekspor):** `PENJUALAN`, `PENJUALAN_ITEM`,
 > `PENJUALAN_KATEGORI`, `SALDO_MENGENDAP`, `REKONSILIASI`, `STOK`,
-> `KERUGIAN_STOK`, `BARANG_MASUK`, `PEMBATALAN`, `KARTU_TAMU`,
+> `KERUGIAN_STOK`, `BARANG_MASUK`, `PEMBATALAN`,
 > `PENJUALAN_TITIK`, `PENJUALAN_PETUGAS`, `PENJUALAN_KASIR`, `KARTU_STOK`,
-> `SETORAN_TU`, `PER_SISWA`.
+> `SETORAN_TU`, `PER_SISWA`, `RIWAYAT_TRANSAKSI`.
 > Kepsek hanya boleh mengekspor: `PENJUALAN`, `PENJUALAN_ITEM`,
 > `PENJUALAN_KATEGORI`, `PENJUALAN_TITIK`, `PENJUALAN_PETUGAS`,
-> `PENJUALAN_KASIR`, `SALDO_MENGENDAP`, `REKONSILIASI`, `KERUGIAN_STOK`.
+> `PENJUALAN_KASIR`, `SALDO_MENGENDAP`, `REKONSILIASI`, `KERUGIAN_STOK`,
+> `RIWAYAT_TRANSAKSI`.
 
 > **Invariant rekonsiliasi (PRD §5).** `selisih = (Σ KREDIT − Σ DEBIT) − saldo
 > mengendap` **harus 0**; `seimbang=false` menandakan ledger & cache tidak
@@ -367,7 +368,7 @@
 
 | Modul | Endpoint (rencana) | Blocker |
 |---|---|---|
-| ~~Laporan ekspor PDF~~ | **Tidak diperlukan** — PRD §9.5 hanya meminta ekspor **Excel `.xlsx`**, dan itu sudah ada (`GET /api/laporan/ekspor`, 15 jenis `JenisLaporan`). Q3 & Q5 sudah terjawab (tidak terkait PDF) | — |
+| ~~Laporan ekspor PDF~~ | **Tidak diperlukan** — PRD §9.5 hanya meminta ekspor **Excel `.xlsx`**, dan itu sudah ada (`GET /api/laporan/ekspor`, 16 jenis `JenisLaporan`). Q3 & Q5 sudah terjawab (tidak terkait PDF) | — |
 | Aktivasi & fee | toggle modul, fee platform | status dibaca (#42); **toggle tetap milik internal-be** (Q6) — bukan tugas kantin-be |
 | Top-up online | handler webhook **sudah ada** (`POST /api/webhook/{sumber}`); sisa = **aktivasi adapter/kredensial callback-be** | Q4 — kontrak isi permintaan (OPEN-QUESTIONS) |
 

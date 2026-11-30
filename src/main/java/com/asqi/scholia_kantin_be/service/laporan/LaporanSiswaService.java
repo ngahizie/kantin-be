@@ -224,7 +224,31 @@ public class LaporanSiswaService {
             Long sekolahId, LocalDate tanggal, OffsetDateTime dari, OffsetDateTime sampai, int batas) {
 
         int batasAman = Math.min(Math.max(batas, 1), 500);
-        Pageable pageable = PageRequest.of(0, batasAman);
+        return riwayatKeseluruhan(sekolahId, tanggal, dari, sampai,
+                PageRequest.of(0, batasAman));
+    }
+
+    /**
+     * Varian <b>berhalaman</b> dari {@link #riwayatKeseluruhan(Long, LocalDate,
+     * OffsetDateTime, OffsetDateTime, int)} — dipakai ekspor Excel (issue #465).
+     *
+     * <p>Endpoint JSON sengaja dibatasi 500 baris, sedangkan berkas ekspor
+     * dipakai untuk audit/rekonsiliasi: pemanggil menjelajah halaman sampai
+     * habis (pola yang sama dengan ekspor stok, kerugian stok, dan pembatalan)
+     * agar berkas tidak terpotong senyap.
+     *
+     * <p>Urutan query stabil ({@code waktu DESC, id DESC}) sehingga halaman tidak
+     * saling tumpang tindih untuk dataset yang tidak berubah selama ekspor.
+     * Mutasi baru yang masuk saat ekspor berjalan tetap dapat menggeser offset —
+     * keterbatasan paginasi berbasis offset yang sama dengan ekspor stok dan
+     * pembatalan, bukan jaminan snapshot.
+     *
+     * @param pageable nomor halaman &amp; ukuran (pemanggil menentukan batas)
+     */
+    @Transactional(readOnly = true)
+    public List<LaporanRiwayatKeseluruhanItem> riwayatKeseluruhan(
+            Long sekolahId, LocalDate tanggal, OffsetDateTime dari, OffsetDateTime sampai,
+            Pageable pageable) {
 
         List<MutasiSaldo> mutasi;
         if (tanggal != null) {
