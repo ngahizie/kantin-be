@@ -143,13 +143,15 @@ class DevLoginControllerTest {
     @DisplayName("Kunci aktif → 429 dengan Retry-After, token tidak diterbitkan")
     void kunciAktifDitolak429() {
         when(lockout.terkunci("10.1.2.3", "kasir10")).thenReturn(true);
+        when(lockout.sisaDetik("10.1.2.3", "kasir10")).thenReturn(7L);
 
         var hasil = controller.login(
                 new DevLoginRequest(null, "kasir10", "Kantin#2026"), request(), response);
 
         assertThat(hasil.getStatusCode().value()).isEqualTo(429);
         assertThat(hasil.getBody().getCode()).isEqualTo(429);
-        assertThat(response.getHeader("Retry-After")).isEqualTo("30");
+        assertThat(response.getHeader("Retry-After")).isEqualTo("7");
+        assertThat(hasil.getBody().getMessage()).contains("7 detik");
         verify(tokenService, never())
                 .terbitkan(anyString(), anyLong(), anyString(), anyString(), anyLong());
     }

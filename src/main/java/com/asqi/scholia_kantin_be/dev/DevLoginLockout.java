@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Kunci login sementara untuk shim dev setelah beberapa kali password salah.
@@ -81,6 +82,25 @@ public class DevLoginLockout {
         }
     }
 
+    /**
+     * Sisa waktu kunci dalam detik untuk header {@code Retry-After}.
+     *
+     * @return sisa TTL kunci, dibatasi {@link #KUNCI_DETIK}; fallback
+     *         {@link #KUNCI_DETIK} bila Redis tidak bisa dibaca.
+     */
+    public long sisaDetik(String ip, String username) {
+        try {
+            Long sisa = redis.getExpire(kunciKunci(ip, username));
+            if (sisa == null || sisa < 1) {
+                return KUNCI_DETIK;
+            }
+            return Math.min(sisa, KUNCI_DETIK);
+        } catch (RuntimeException e) {
+            log.warn("Baca sisa kunci login dev gagal (fail-open): {}", e.getMessage());
+            return KUNCI_DETIK;
+        }
+    }
+
     /** Hapus hitungan dan kunci setelah login berhasil. */
     public void bersihkan(String ip, String username) {
         try {
@@ -94,14 +114,16 @@ public class DevLoginLockout {
         return PREFIX + "gagal:" + ip + ":" + hash(username);
     }
 
-    private String kunciKunci(String ip, String username) {
+    String kunciKunci(String ip, String username) {
         return PREFIX + "kunci:" + ip + ":" + hash(username);
     }
 
     private static String hash(String username) {
+        // Samakan dengan DevLoginValidator: lower(username) = lower(?) setelah trim.
+        String normal = username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
         try {
             byte[] dia = MessageDigest.getInstance("SHA-256")
-                    .digest((username == null ? "" : username).getBytes(StandardCharsets.UTF_8));
+                    .digest(normal.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(dia);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 tidak tersedia di runtime", e);

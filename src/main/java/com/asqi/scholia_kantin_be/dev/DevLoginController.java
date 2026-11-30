@@ -60,10 +60,10 @@ public class DevLoginController {
                 : request.email();
         String ip = AlamatKlien.ip(httpRequest, rateLimitProperties.getTrustedProxies());
         if (lockout.terkunci(ip, username)) {
-            response.setHeader("Retry-After", String.valueOf(DevLoginLockout.KUNCI_DETIK));
+            long sisa = lockout.sisaDetik(ip, username);
+            response.setHeader("Retry-After", String.valueOf(sisa));
             return CommonResponse.tooManyRequests(
-                    "Terlalu banyak password salah. Coba lagi dalam "
-                            + DevLoginLockout.KUNCI_DETIK + " detik.");
+                    "Terlalu banyak password salah. Coba lagi dalam " + sisa + " detik.");
         }
 
         Optional<DevLoginValidator.AkunDev> hasil = validator.autentikasi(username, request.password());

@@ -57,6 +57,34 @@ class DevLoginLockoutTest {
     }
 
     @Test
+    @DisplayName("username dinormalisasi seperti validator (trim + lowercase)")
+    void usernameDinormalisasi() {
+        String a = lockout.kunciKunci("10.1.2.3", "Budi");
+        String b = lockout.kunciKunci("10.1.2.3", " budi ");
+        String c = lockout.kunciKunci("10.1.2.3", "BUDI");
+
+        assertThat(b).isEqualTo(a);
+        assertThat(c).isEqualTo(a);
+    }
+
+    @Test
+    @DisplayName("sisa detik dibaca dari TTL kunci")
+    void sisaDetikDariTtl() {
+        when(redis.getExpire(anyString())).thenReturn(7L);
+
+        assertThat(lockout.sisaDetik("10.1.2.3", "kasir10")).isEqualTo(7L);
+    }
+
+    @Test
+    @DisplayName("TTL tidak tersedia → fallback 30 detik")
+    void sisaDetikFallback() {
+        when(redis.getExpire(anyString())).thenReturn(-2L);
+
+        assertThat(lockout.sisaDetik("10.1.2.3", "kasir10"))
+                .isEqualTo(DevLoginLockout.KUNCI_DETIK);
+    }
+
+    @Test
     @DisplayName("login berhasil membersihkan hitungan dan kunci")
     void bersihkanMenghapusDuaKunci() {
         lockout.bersihkan("10.1.2.3", "kasir10");
