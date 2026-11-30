@@ -6,6 +6,7 @@ import com.asqi.scholia_kantin_be.enums.SumberToken;
 import com.asqi.scholia_kantin_be.security.IdentitasKantin;
 import com.asqi.scholia_kantin_be.security.TenantContext;
 import com.asqi.scholia_kantin_be.security.blacklist.TokenBlacklistPort;
+import com.asqi.scholia_kantin_be.security.idle.IdleSesiRedis;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import org.junit.jupiter.api.AfterEach;
@@ -62,7 +63,7 @@ class AuthControllerTest {
         blacklist = mock(TokenBlacklistPort.class);
         decoder = mock(KantinJwtDecoder.class);
 
-        AuthController controller = new AuthController(blacklist, decoder);
+        AuthController controller = new AuthController(blacklist, decoder, mock(IdleSesiRedis.class));
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setCustomArgumentResolvers(new PrincipalResolver())
                 .build();

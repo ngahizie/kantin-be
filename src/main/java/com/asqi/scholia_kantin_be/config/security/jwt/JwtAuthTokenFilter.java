@@ -8,6 +8,7 @@ import com.asqi.scholia_kantin_be.security.IdentitasKantin;
 import com.asqi.scholia_kantin_be.security.KlaimResolver;
 import com.asqi.scholia_kantin_be.security.TenantContext;
 import com.asqi.scholia_kantin_be.security.blacklist.TokenBlacklistPort;
+import com.asqi.scholia_kantin_be.security.idle.IdleSesiRedis;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
@@ -84,6 +85,7 @@ public class JwtAuthTokenFilter extends OncePerRequestFilter {
     private final KlaimResolver klaimResolver;
     private final JwtConfigValues configValues;
     private final TokenBlacklistPort blacklist;
+    private final IdleSesiRedis idleSesi;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
     /** Hasil verifikasi: klaim + issuer yang cocok. */
@@ -119,6 +121,13 @@ public class JwtAuthTokenFilter extends OncePerRequestFilter {
                 tolak(response, 401, "Token telah dicabut");
                 return;
             }
+
+            if (!idleSesi.aktif(hasil.claims(), token, hasil.sumber())) {
+                tolak(response, 401, "Sesi berakhir karena tidak ada aktivitas "
+                        + idleSesi.detik() + " detik. Silakan masuk kembali.");
+                return;
+            }
+            idleSesi.segarkan(hasil.claims(), token, hasil.sumber());
 
             if (identitas.getUserId() == null || identitas.getUserId().isBlank()) {
                 tolak(response, 401, "Token tidak memuat identitas pengguna");

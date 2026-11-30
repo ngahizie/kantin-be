@@ -3,6 +3,7 @@ package com.asqi.scholia_kantin_be.config.security.jwt;
 import com.asqi.scholia_kantin_be.config.security.KantinJwtDecoder;
 import com.asqi.scholia_kantin_be.security.KlaimResolver;
 import com.asqi.scholia_kantin_be.security.blacklist.TokenBlacklistPort;
+import com.asqi.scholia_kantin_be.security.idle.IdleSesiRedis;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -32,7 +33,8 @@ class JwtAuthTokenFilterAmbilTokenTest {
                 mock(KantinJwtDecoder.class),
                 mock(KlaimResolver.class),
                 config,
-                mock(TokenBlacklistPort.class));
+                mock(TokenBlacklistPort.class),
+                mock(IdleSesiRedis.class));
     }
 
     private MockHttpServletRequest request(String method, String uri) {
