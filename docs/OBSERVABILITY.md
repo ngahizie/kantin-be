@@ -126,6 +126,24 @@ groups:
           description: "Kegagalan koneksi ke layanan eksternal atau Redis memicu fallback fail-open. Periksa konektivitas adapter terkait."
 ```
 
+## 4a. Auto-logout idle (semua peran)
+
+Sesi idle diukur dari aktivitas terakhir yang tercatat di Redis. Nilai kunci
+`idle:<issuer>:<jti>` adalah cap waktu epoch ms; TTL kunci tidak melebihi umur JWT.
+Bila selisih waktu melewati `kantin.auth.idle-timeout-seconds`, filter JWT
+menolak request dengan **401** berisi pesan "Sesi berakhir karena tidak ada
+aktivitas ... detik". Endpoint `GET /api/auth/me` mengembalikan nilai batas itu
+ke frontend sebagai `data.idleTimeoutSeconds`; frontend memakainya untuk
+peringatan 60 detik sebelum logout dan mengirim heartbeat saat ada aktivitas.
+
+| Konfigurasi | Default | Arti |
+|---|---|---|
+| `KANTIN_AUTH_IDLE_TIMEOUT_SECONDS` | `120` | 2 menit untuk uji cepat; naikkan ke `300` (5 menit) atau `900` (15 menit) setelah uji |
+
+Redis mati bersifat fail-open, mengikuti keputusan pilot yang sama dengan
+blacklist token. Konsekuensinya, saat Redis mati pengecekan idle tidak
+ditegakkan di server; timer frontend tetap berjalan.
+
 ## 5. Konfigurasi
 
 | Properti | Default | Fungsi |

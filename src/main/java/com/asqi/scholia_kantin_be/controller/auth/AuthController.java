@@ -9,6 +9,7 @@ import com.asqi.scholia_kantin_be.payload.response.Response;
 import com.asqi.scholia_kantin_be.security.IdentitasKantin;
 import com.asqi.scholia_kantin_be.security.PerluPeran;
 import com.asqi.scholia_kantin_be.security.blacklist.TokenBlacklistPort;
+import com.asqi.scholia_kantin_be.security.idle.IdleSesiRedis;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -41,6 +42,7 @@ public class AuthController {
 
     private final TokenBlacklistPort blacklist;
     private final KantinJwtDecoder decoder;
+    private final IdleSesiRedis idleSesi;
 
     /**
      * Kembalikan konteks pemanggil berdasarkan token yang sudah diverifikasi
@@ -58,6 +60,7 @@ public class AuthController {
                 .sumber(identitas.getSumber())
                 .siswaId(identitas.getSiswaId())
                 .punyaSekolah(identitas.punyaSekolah())
+                .idleTimeoutSeconds(idleSesi.detik())
                 .build();
 
         return CommonResponse.data(konteks);
