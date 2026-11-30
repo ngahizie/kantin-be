@@ -36,5 +36,15 @@ public enum JenisLaporan {
     /** Setoran kas TU — rekap top-up tunai per petugas per hari + selisih (PRD §9.5). */
     SETORAN_TU,
     /** Per siswa — riwayat lengkap satu subjek (SISWA) (PRD §9.5). */
-    PER_SISWA
+    PER_SISWA,
+
+    /**
+     * Riwayat transaksi/mutasi saldo <b>keseluruhan</b> siswa (semua subjek) —
+     * pasangan ekspor dari endpoint data {@code GET /api/laporan/transaksi-keseluruhan}
+     * (SEC-RIW-03, issue #398; ekspor ditambahkan di issue #465).
+     *
+     * <p>Dipakai halaman FE "Riwayat Transaksi" agar berkas `.xlsx` dihasilkan
+     * BE, bukan lagi `exceljs` di browser (keputusan #450).
+     */
+    RIWAYAT_TRANSAKSI
 }

@@ -1,9 +1,11 @@
 package com.asqi.scholia_kantin_be.service.laporan;
 
+import com.asqi.scholia_kantin_be.dto.laporan.LaporanRiwayatKeseluruhanItem;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanPenjualan;
 import com.asqi.scholia_kantin_be.enums.AktorKantin;
 import com.asqi.scholia_kantin_be.enums.JenisLaporan;
 import com.asqi.scholia_kantin_be.helper.JamKantin;
+import com.asqi.scholia_kantin_be.helper.UkuranHalaman;
 import com.asqi.scholia_kantin_be.security.IdentitasKantin;
 import com.asqi.scholia_kantin_be.security.TenantContext;
 import org.junit.jupiter.api.AfterEach;
@@ -12,9 +14,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -168,5 +172,61 @@ class LaporanExportServiceTest {
                 .doesNotContain("HPP", "Nilai Persediaan");
         assertThat(header.getAllValues().get(1)).contains("Alasan Batal/Refund")
                 .doesNotContain("Alasan Void");
+    }
+
+    @Test
+    @DisplayName("#465: ekspor RIWAYAT_TRANSAKSI menjelajah semua halaman dan memakai kolom tabel FE")
+    void eksporRiwayatTransaksiSemuaHalaman() {
+        masuk(AktorKantin.KEPSEK);
+
+        // Halaman pertama penuh (200 baris) → ekspor wajib lanjut ke halaman 1.
+        List<LaporanRiwayatKeseluruhanItem> penuh = new ArrayList<>();
+        for (int i = 0; i < UkuranHalaman.UKURAN_MAKS; i++) {
+            penuh.add(itemRiwayat("Siswa " + i));
+        }
+        when(siswa.riwayatKeseluruhan(eq(7L), isNull(), isNull(), isNull(),
+                eq(PageRequest.of(0, UkuranHalaman.UKURAN_MAKS)))).thenReturn(penuh);
+        when(siswa.riwayatKeseluruhan(eq(7L), isNull(), isNull(), isNull(),
+                eq(PageRequest.of(1, UkuranHalaman.UKURAN_MAKS))))
+                .thenReturn(List.of(itemRiwayat("Siswa terakhir")));
+
+        service.ekspor(7L, JenisLaporan.RIWAYAT_TRANSAKSI, null, null, null);
+
+        var metadata = tangkapMetadata();
+        var header = tangkapHeader();
+        var baris = tangkapBaris();
+        verify(excel).tulis(eq("Riwayat Transaksi"), eq("Riwayat Transaksi"),
+                anyString(), anyString(), metadata.capture(), header.capture(), baris.capture(),
+                org.mockito.ArgumentMatchers.nullable(List.class),
+                org.mockito.ArgumentMatchers.nullable(String.class));
+
+        assertThat(header.getValue()).containsExactly("Waktu", "No. Transaksi", "NIS",
+                "Nama Siswa", "Kelas", "Jenis Mutasi", "Arah", "Nominal", "Saldo Setelah",
+                "Titik Kasir", "Petugas");
+        // 200 baris halaman 0 + 1 baris halaman 1: tidak terpotong di 500/200.
+        assertThat(baris.getValue()).hasSize(UkuranHalaman.UKURAN_MAKS + 1);
+        assertThat(baris.getValue().get(0)).containsExactly(
+                "27-11-2026 08:00", "TRX-1", "1001", "Siswa 0", "7A", "PENJUALAN", "DEBIT",
+                15_000L, 35_000L, "Kasir 1", "Petugas 1");
+    }
+
+    /** Satu baris riwayat transaksi keseluruhan untuk uji ekspor (#465). */
+    private static LaporanRiwayatKeseluruhanItem itemRiwayat(String namaSiswa) {
+        return new LaporanRiwayatKeseluruhanItem(
+                "1",
+                OffsetDateTime.parse("2026-11-27T08:00:00+07:00"),
+                "PENJUALAN",
+                "DEBIT",
+                15_000L,
+                35_000L,
+                "Kasir 1",
+                "Petugas 1",
+                "TRX-1",
+                "Belanja kantin",
+                List.of(),
+                1001L,
+                namaSiswa,
+                "1001",
+                "7A");
     }
 }

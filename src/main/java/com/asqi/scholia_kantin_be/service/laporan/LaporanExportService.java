@@ -9,6 +9,7 @@ import com.asqi.scholia_kantin_be.dto.laporan.BarisPenjualan;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisStok;
 import com.asqi.scholia_kantin_be.dto.laporan.KartuStokItem;
 import com.asqi.scholia_kantin_be.dto.laporan.LaporanPerSiswa;
+import com.asqi.scholia_kantin_be.dto.laporan.LaporanRiwayatKeseluruhanItem;
 import com.asqi.scholia_kantin_be.dto.umum.RekapSetoranItem;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanPenjualan;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanRekonsiliasi;
@@ -279,6 +280,7 @@ public class LaporanExportService {
                 case KARTU_STOK -> eksporKartuStok(sekolahId, menuId, label);
                 case SETORAN_TU -> eksporSetoran(sekolahId, tanggal, label);
                 case PER_SISWA -> eksporPerSiswa(sekolahId, siswaId, tanggal, dari, sampai, label);
+                case RIWAYAT_TRANSAKSI -> eksporRiwayatTransaksi(sekolahId, tanggal, dari, sampai, label);
             };
         catatAuditEkspor(sekolahId, jenis, label, hasil.namaBerkas());
             return hasil;
@@ -640,6 +642,49 @@ public class LaporanExportService {
         byte[] isi = excel.tulisBagian(judul, judul, profil.nama(), profil.alamat(), "Periode: " + label, bagian);
         String nama = judul.replaceAll("\\s+", "-").toLowerCase() + ".xlsx";
         return new HasilEkspor(nama, isi);
+    }
+
+    /**
+     * Ekspor <b>riwayat transaksi keseluruhan</b> (seluruh subjek) — pasangan
+     * berkas dari {@code GET /api/laporan/transaksi-keseluruhan} (SEC-RIW-03,
+     * issue #398; ekspor ditambahkan di issue #465).
+     *
+     * <p>Endpoint JSON dibatasi 500 baris, sedangkan berkas dipakai untuk
+     * audit/rekonsiliasi: di sini seluruh halaman dijelajah agar tidak ada baris
+     * yang hilang tanpa penanda (pola yang sama dengan ekspor stok, kerugian
+     * stok, dan pembatalan).
+     */
+    private HasilEkspor eksporRiwayatTransaksi(Long sekolahId, LocalDate tgl, OffsetDateTime dari,
+                                               OffsetDateTime sampai, String label) {
+        List<LaporanRiwayatKeseluruhanItem> data = new ArrayList<>();
+        int nomorHalaman = 0;
+        List<LaporanRiwayatKeseluruhanItem> halaman;
+        do {
+            halaman = siswa.riwayatKeseluruhan(sekolahId, tgl, dari, sampai,
+                    PageRequest.of(nomorHalaman, UkuranHalaman.UKURAN_MAKS));
+            data.addAll(halaman);
+            nomorHalaman++;
+        } while (halaman.size() == UkuranHalaman.UKURAN_MAKS);
+
+        List<String> header = List.of("Waktu", "No. Transaksi", "NIS", "Nama Siswa", "Kelas",
+                "Jenis Mutasi", "Arah", "Nominal", "Saldo Setelah", "Titik Kasir", "Petugas");
+        List<List<Object>> baris = new ArrayList<>();
+        for (LaporanRiwayatKeseluruhanItem b : data) {
+            // Arrays.asList (bukan List.of) karena sebagian nilai boleh null.
+            baris.add(Arrays.asList(
+                    b.waktu() == null ? "" : FMT.format(b.waktu()),
+                    nvl(b.referensiId()),
+                    nvl(b.siswaNis()),
+                    nvl(b.siswaNama()),
+                    nvl(b.siswaKelas()),
+                    nvl(b.jenis()),
+                    nvl(b.arah()),
+                    b.nominal(),
+                    b.saldoSetelah(),
+                    nvl(b.titikKasir()),
+                    nvl(b.petugas())));
+        }
+        return berkas(sekolahId, "Riwayat Transaksi", label, header, baris);
     }
 
     // ────────────────────────────────────────────────────────────────

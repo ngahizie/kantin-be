@@ -58,7 +58,9 @@ class AksesLaporanTest {
             new Endpoint("riwayatSiswa", JenisLaporan.PER_SISWA,
                     Long.class, OffsetDateTime.class, OffsetDateTime.class),
             new Endpoint("setoranTu", JenisLaporan.SETORAN_TU, PERIODE),
-            new Endpoint("kartuStok", JenisLaporan.KARTU_STOK, Long.class, Integer.class));
+            new Endpoint("kartuStok", JenisLaporan.KARTU_STOK, Long.class, Integer.class),
+            new Endpoint("riwayatKeseluruhan", JenisLaporan.RIWAYAT_TRANSAKSI,
+                    LocalDate.class, OffsetDateTime.class, OffsetDateTime.class, int.class));
 
     @Test
     @DisplayName("peta PRD §9.5 lengkap untuk semua jenis laporan (fail-closed bila tak terdaftar)")
@@ -109,6 +111,13 @@ class AksesLaporanTest {
                 .containsExactlyInAnyOrder(AktorKantin.TU_SEKOLAH, AktorKantin.ADMIN_SEKOLAH);
         assertThat(AksesLaporan.peran(JenisLaporan.SETORAN_TU))
                 .containsExactly(AktorKantin.TU_SEKOLAH);
+
+        // SEC-RIW-03 (#398): riwayat transaksi keseluruhan — Bendahara, Admin,
+        // Pengelola, Kepsek (sama dengan @PerluPeran endpoint datanya).
+        assertThat(AksesLaporan.peran(JenisLaporan.RIWAYAT_TRANSAKSI))
+                .as("RIWAYAT_TRANSAKSI: Bendahara, Admin, Pengelola, Kepsek")
+                .containsExactlyInAnyOrder(AktorKantin.TU_SEKOLAH, AktorKantin.ADMIN_SEKOLAH,
+                        AktorKantin.PENGELOLA_KANTIN, AktorKantin.KEPSEK);
     }
 
     @Test
