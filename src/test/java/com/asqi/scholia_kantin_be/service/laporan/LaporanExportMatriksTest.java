@@ -1,0 +1,378 @@
+package com.asqi.scholia_kantin_be.service.laporan;
+
+import com.asqi.scholia_kantin_be.component.exception.ForbiddenException;
+import com.asqi.scholia_kantin_be.controller.laporan.LaporanController;
+import com.asqi.scholia_kantin_be.dto.laporan.BarisBarangMasuk;
+import com.asqi.scholia_kantin_be.dto.laporan.BarisKerugianStok;
+import com.asqi.scholia_kantin_be.dto.laporan.BarisPembatalanKasir;
+import com.asqi.scholia_kantin_be.dto.laporan.BarisPenjualan;
+import com.asqi.scholia_kantin_be.dto.laporan.BarisPenjualanDimensi;
+import com.asqi.scholia_kantin_be.dto.laporan.BarisPenjualanKasir;
+import com.asqi.scholia_kantin_be.dto.laporan.BarisStok;
+import com.asqi.scholia_kantin_be.dto.laporan.KartuStokItem;
+import com.asqi.scholia_kantin_be.dto.laporan.LaporanPerSiswa;
+import com.asqi.scholia_kantin_be.dto.laporan.LaporanRiwayatKeseluruhanItem;
+import com.asqi.scholia_kantin_be.dto.laporan.RingkasanPenjualan;
+import com.asqi.scholia_kantin_be.dto.laporan.RingkasanRekonsiliasi;
+import com.asqi.scholia_kantin_be.dto.laporan.RingkasanSaldoMengendap;
+import com.asqi.scholia_kantin_be.dto.umum.RekapSetoranItem;
+import com.asqi.scholia_kantin_be.enums.AktorKantin;
+import com.asqi.scholia_kantin_be.enums.ArahStok;
+import com.asqi.scholia_kantin_be.enums.JenisLaporan;
+import com.asqi.scholia_kantin_be.enums.JenisMutasiSaldo;
+import com.asqi.scholia_kantin_be.enums.JenisMutasiStok;
+import com.asqi.scholia_kantin_be.enums.StatusTransaksi;
+import com.asqi.scholia_kantin_be.enums.SubjekTipe;
+import com.asqi.scholia_kantin_be.helper.JamKantin;
+import com.asqi.scholia_kantin_be.security.AksesLaporan;
+import com.asqi.scholia_kantin_be.security.IdentitasKantin;
+import com.asqi.scholia_kantin_be.security.TenantContext;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+
+import java.io.ByteArrayInputStream;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * Matriks ekspor laporan (issue #471).
+ *
+ * <p><b>Masalah yang dikunci:</b> {@code LaporanExportService.ekspor(...)} adalah
+ * {@code switch} atas 16 {@link JenisLaporan}. Uji lain memakai {@code ExcelWriter}
+ * tiruan (hanya memeriksa header/baris yang <i>dikirim</i>) atau menguji writer
+ * langsung tanpa lewat {@code switch}. Akibatnya satu cabang bisa menghasilkan
+ * sheet kosong/rusak tanpa ada uji yang gagal — gejalanya baru terlihat sebagai
+ * "Ekspor Excel gagal" di lapangan.
+ *
+ * <p>Kelas ini menutup celah itu:
+ * <ol>
+ *   <li>{@link #setiapJenisMenghasilkanBerkasTerbaca} — untuk <b>setiap</b> jenis,
+ *       {@code ekspor(...)} dijalankan dengan {@link ExcelWriter} <b>nyata</b>, lalu
+ *       byte hasilnya dibuka kembali dengan Apache POI ({@link XSSFWorkbook}) dan
+ *       diperiksa: kop judul + nama sekolah, header kolom yang diharapkan, dan
+ *       minimal satu baris data.</li>
+ *   <li>{@link #matriksPeran} — matriks 16 jenis × 5 peran di level controller:
+ *       peran yang terdaftar di {@link AksesLaporan} → tidak melempar; peran lain
+ *       → {@link ForbiddenException} (403) sebelum data disentuh.</li>
+ * </ol>
+ */
+@DisplayName("#471 — matriks ekspor: 16 JenisLaporan × peran (POI + 403)")
+class LaporanExportMatriksTest {
+
+    private static final long SEKOLAH_ID = 7L;
+    private static final Long MENU_ID = 55L;
+    private static final Long SISWA_ID = 1001L;
+    private static final OffsetDateTime WAKTU =
+            OffsetDateTime.parse("2026-11-27T08:00:00+07:00");
+
+    private final LaporanPenjualanService penjualan = mock(LaporanPenjualanService.class);
+    private final LaporanSaldoService saldo = mock(LaporanSaldoService.class);
+    private final LaporanStokService stok = mock(LaporanStokService.class);
+    private final LaporanPembatalanService pembatalan = mock(LaporanPembatalanService.class);
+    private final LaporanSiswaService siswa = mock(LaporanSiswaService.class);
+    private final LaporanSetoranService setoran = mock(LaporanSetoranService.class);
+    private final JamKantin jam = mock(JamKantin.class);
+
+    /** Writer nyata — inti issue #471: berkas harus benar-benar terbentuk. */
+    private final ExcelWriter excel = new ExcelWriter();
+
+    private LaporanExportService service;
+    private LaporanController controller;
+
+    @BeforeEach
+    void siap() {
+        service = new LaporanExportService(penjualan, saldo, stok, pembatalan, siswa,
+                setoran, excel, jam, null);
+        controller = new LaporanController(penjualan, saldo, stok, pembatalan, siswa,
+                setoran, service);
+
+        when(jam.hariIni()).thenReturn(LocalDate.of(2026, 11, 27));
+        when(jam.zona()).thenReturn(ZoneId.of("Asia/Jakarta"));
+        when(jam.sekarang()).thenReturn(WAKTU);
+
+        stubSatuBarisPerJenis();
+        masuk(AktorKantin.TU_SEKOLAH);
+    }
+
+    @AfterEach
+    void bersih() {
+        TenantContext.clear();
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // 1. Berkas nyata & terbaca POI
+    // ────────────────────────────────────────────────────────────────
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(JenisLaporan.class)
+    @DisplayName("setiap jenis menghasilkan .xlsx valid: kop, header kolom, dan minimal 1 baris data")
+    void setiapJenisMenghasilkanBerkasTerbaca(JenisLaporan jenis) throws Exception {
+        LaporanExportService.HasilEkspor hasil = service.ekspor(SEKOLAH_ID, jenis,
+                null, null, null, MENU_ID, SISWA_ID);
+
+        assertThat(hasil.namaBerkas())
+                .as("%s: nama berkas", jenis)
+                .endsWith(".xlsx");
+        assertThat(hasil.isi())
+                .as("%s: isi berkas tidak boleh kosong", jenis)
+                .isNotEmpty();
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(hasil.isi()))) {
+            assertThat(wb.getNumberOfSheets()).as("%s: jumlah sheet", jenis).isEqualTo(1);
+
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(sheet.getLastRowNum()).as("%s: jumlah baris", jenis).isGreaterThan(0);
+
+            // Kop 3 baris: judul laporan, nama sekolah, alamat.
+            assertThat(teks(sheet.getRow(0), 1)).as("%s: kop judul", jenis).isNotBlank();
+            assertThat(teks(sheet.getRow(1), 1)).as("%s: kop nama sekolah", jenis).isNotBlank();
+
+            int barisHeader = cariBarisHeader(sheet, headerDiharapkan(jenis));
+            assertThat(barisHeader)
+                    .as("%s: header kolom %s tidak ditemukan di sheet", jenis, headerDiharapkan(jenis))
+                    .isGreaterThanOrEqualTo(0);
+            assertThat(adaBarisData(sheet, barisHeader))
+                    .as("%s: minimal satu baris data di bawah header", jenis)
+                    .isTrue();
+        }
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // 2. Matriks peran di level controller (200 vs 403)
+    // ────────────────────────────────────────────────────────────────
+
+    @ParameterizedTest(name = "{0} × {1}")
+    @MethodSource("matriksJenisPeran")
+    @DisplayName("peran terdaftar lolos, peran lain ditolak 403 sebelum menyentuh data")
+    void matriksPeran(JenisLaporan jenis, AktorKantin peran) {
+        masuk(peran);
+
+        if (AksesLaporan.boleh(jenis, peran)) {
+            assertThatNoException()
+                    .as("ekspor %s untuk %s harus diizinkan", jenis, peran)
+                    .isThrownBy(() -> controller.ekspor(jenis, null, null, null, MENU_ID, SISWA_ID));
+        } else {
+            assertThatThrownBy(() -> controller.ekspor(jenis, null, null, null, MENU_ID, SISWA_ID))
+                    .as("ekspor %s untuk %s harus 403", jenis, peran)
+                    .isInstanceOf(ForbiddenException.class)
+                    .hasMessageContaining("tidak berhak mengekspor");
+        }
+    }
+
+    static Stream<Arguments> matriksJenisPeran() {
+        List<Arguments> pasangan = new ArrayList<>();
+        for (JenisLaporan jenis : JenisLaporan.values()) {
+            for (AktorKantin peran : AktorKantin.values()) {
+                pasangan.add(Arguments.of(jenis, peran));
+            }
+        }
+        return pasangan.stream();
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // Fixture: satu baris data untuk setiap jenis
+    // ────────────────────────────────────────────────────────────────
+
+    private void stubSatuBarisPerJenis() {
+        when(penjualan.ringkasanPenjualan(eq(SEKOLAH_ID), any(), any(), any()))
+                .thenReturn(new RingkasanPenjualan(WAKTU, WAKTU.plusDays(1),
+                        3L, 90_000L, 1L, 5_000L, 85_000L, 40_000L, 45_000L, 52.94));
+        when(penjualan.penjualanPerItem(eq(SEKOLAH_ID), any(), any(), any()))
+                .thenReturn(List.of(new BarisPenjualan(55L, "Nasi Goreng", 2L, 30_000L,
+                        15_000L, 9_000L, 40.0)));
+        when(penjualan.penjualanPerKategori(eq(SEKOLAH_ID), any(), any(), any()))
+                .thenReturn(List.of(new BarisPenjualan(3L, "Makanan", 2L, 30_000L,
+                        null, 9_000L, 40.0)));
+        when(penjualan.penjualanPerTitik(eq(SEKOLAH_ID), any(), any(), any()))
+                .thenReturn(List.of(new BarisPenjualanDimensi(1L, "Kasir Kelas 7",
+                        3L, 90_000L, 40_000L, 45_000L)));
+        when(penjualan.penjualanPerPetugas(eq(SEKOLAH_ID), any(), any(), any()))
+                .thenReturn(List.of(new BarisPenjualanDimensi(14L, "Rizky Pratama",
+                        3L, 90_000L, 40_000L, 45_000L)));
+        when(penjualan.penjualanPerKasir(eq(SEKOLAH_ID), any(), any(), any()))
+                .thenReturn(List.of(new BarisPenjualanKasir(1L, "Kasir Kelas 7", 14L,
+                        "Rizky Pratama", 3L, 90_000L, 5_000L, 85_000L)));
+
+        when(saldo.saldoMengendap(eq(SEKOLAH_ID)))
+                .thenReturn(new RingkasanSaldoMengendap(50_000L, 50_000L, 3L));
+        when(saldo.rekonsiliasi(eq(SEKOLAH_ID), any(), any(), any()))
+                .thenReturn(new RingkasanRekonsiliasi(WAKTU, WAKTU.plusDays(1),
+                        10_000L, 20_000L, 85_000L, 5_000L, 0L, 0L, 5_000L, 0L,
+                        50_000L, 120_000L, 70_000L, 0L, true));
+
+        when(stok.laporanStok(eq(SEKOLAH_ID), anyBoolean(), anyInt(), anyInt()))
+                .thenReturn(new PageImpl<>(List.of(new BarisStok(MENU_ID, "Nasi Goreng", 3L,
+                        20, 5, 9_000L, 180_000L, false, "Nasi Goreng", 20))));
+        when(stok.kerugianStok(eq(SEKOLAH_ID), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(new PageImpl<>(List.of(new BarisKerugianStok(1L, WAKTU, MENU_ID,
+                        "Nasi Goreng", "Makanan", "BARANG_RUSAK", 2, 9_000L, 18_000L,
+                        "Rusak saat penyimpanan", "BA-001", "Rizky Pratama"))));
+        when(stok.barangMasuk(eq(SEKOLAH_ID), any(), any(), any()))
+                .thenReturn(List.of(new BarisBarangMasuk(1L, MENU_ID, WAKTU,
+                        JenisMutasiStok.BARANG_MASUK, ArahStok.MASUK, 10, 20, 9_000L,
+                        9_000L, "PO-001", "Restock mingguan", "Deryl Fabiensyah")));
+        when(stok.kartuStokItem(eq(SEKOLAH_ID), eq(MENU_ID), anyInt()))
+                .thenReturn(new KartuStokItem(MENU_ID, "Nasi Goreng", "porsi", 20,
+                        List.of(new KartuStokItem.BarisMutasi(1L, WAKTU,
+                                JenisMutasiStok.BARANG_MASUK, ArahStok.MASUK, 10, 20,
+                                9_000L, 9_000L, "PO-001", "Restock mingguan",
+                                "Deryl Fabiensyah"))));
+
+        when(pembatalan.pembatalanKasir(eq(SEKOLAH_ID), any(), any(), any(), any(Pageable.class)))
+                .thenReturn(List.of(BarisPembatalanKasir.builder()
+                        .transaksiId(900L)
+                        .subjekTipe(SubjekTipe.SISWA)
+                        .siswaId(SISWA_ID)
+                        .siswaNama("Aisyah Putri")
+                        .siswaNis("1001")
+                        .siswaKelas("7A")
+                        .kartuUid("****C3D4")
+                        .total(15_000L)
+                        .alasanVoid("Kartu dipakai bukan pemiliknya")
+                        .voidAt(WAKTU)
+                        .voidOleh(14L)
+                        .petugasId(14L)
+                        .titikKasirId(1L)
+                        .titikKasirNama("Kasir Kelas 7")
+                        .waktu(WAKTU)
+                        .build()));
+
+        when(setoran.laporanSetoran(eq(SEKOLAH_ID), any()))
+                .thenReturn(List.of(RekapSetoranItem.builder()
+                        .petugasId(12L)
+                        .tanggal(LocalDate.of(2026, 11, 27))
+                        .totalTopup(200_000L)
+                        .jumlahDisetor(150_000L)
+                        .selisih(50_000L)
+                        .referensiId("BA-002")
+                        .build()));
+
+        when(siswa.laporanPerSiswa(eq(SEKOLAH_ID), eq(SISWA_ID), any(), any(), any()))
+                .thenReturn(new LaporanPerSiswa(SubjekTipe.SISWA, SISWA_ID, 35_000L, "27-11-2026",
+                        new LaporanPerSiswa.Ringkasan(3L, 85_000L, 1L, 5_000L, 200_000L, 40_000L),
+                        List.of(new LaporanPerSiswa.BarisTransaksi(900L, StatusTransaksi.SUKSES,
+                                15_000L, 9_000L, 14L, 1L, null, WAKTU)),
+                        List.of(new LaporanPerSiswa.BarisMutasi(1L, JenisMutasiSaldo.PENJUALAN,
+                                "DEBIT", 15_000L, 35_000L, 900L, "Belanja kantin", WAKTU))));
+
+        when(siswa.riwayatKeseluruhan(eq(SEKOLAH_ID), any(), any(), any(), any(Pageable.class)))
+                .thenReturn(List.of(new LaporanRiwayatKeseluruhanItem("1", WAKTU, "PENJUALAN",
+                        "DEBIT", 15_000L, 35_000L, "Kasir Kelas 7", "Rizky Pratama",
+                        "TRX-1", "Belanja kantin", List.of(), SISWA_ID, "Aisyah Putri",
+                        "1001", "7A")));
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // Util POI
+    // ────────────────────────────────────────────────────────────────
+
+    /**
+     * Kolom header yang wajib ada untuk tiap jenis — mengikuti tabel di
+     * {@code LaporanExportService} dan tampilan FE. Sengaja hanya token kunci,
+     * bukan seluruh header, agar label boleh dirapikan tanpa mematahkan uji ini.
+     */
+    private static List<String> headerDiharapkan(JenisLaporan jenis) {
+        return switch (jenis) {
+            case PENJUALAN, PER_SISWA -> List.of("Metrik", "Nilai");
+            case PENJUALAN_ITEM -> List.of("ID", "Item", "Qty");
+            case PENJUALAN_KATEGORI -> List.of("ID", "Kategori", "Qty");
+            case SALDO_MENGENDAP -> List.of("Kategori", "Jumlah Subjek", "Saldo");
+            case REKONSILIASI -> List.of("Pos", "Nilai");
+            case STOK -> List.of("Menu ID", "Nama", "Stok", "Total Nilai Stok");
+            case KERUGIAN_STOK -> List.of("Waktu", "Nama Menu", "Total Nilai");
+            case BARANG_MASUK -> List.of("Waktu", "Menu ID", "Qty");
+            case PEMBATALAN -> List.of("Transaksi ID", "Subjek", "Total");
+            case PENJUALAN_TITIK -> List.of("Titik", "Jumlah Transaksi", "Nilai");
+            case PENJUALAN_PETUGAS -> List.of("Petugas", "Jumlah Transaksi", "Nilai");
+            case PENJUALAN_KASIR -> List.of("Titik Kasir", "Petugas", "Jumlah Transaksi");
+            case KARTU_STOK -> List.of("Waktu", "Jenis", "Arah", "Stok Setelah");
+            case SETORAN_TU -> List.of("Tanggal", "Petugas ID", "Selisih");
+            case RIWAYAT_TRANSAKSI -> List.of("Waktu", "No. Transaksi", "NIS", "Petugas");
+        };
+    }
+
+    /** Indeks baris pertama yang memuat semua token header; {@code -1} bila tidak ada. */
+    private static int cariBarisHeader(Sheet sheet, List<String> token) {
+        for (int r = 0; r <= sheet.getLastRowNum(); r++) {
+            List<String> isi = teksBaris(sheet.getRow(r));
+            if (isi.containsAll(token)) {
+                return r;
+            }
+        }
+        return -1;
+    }
+
+    /** Apakah ada minimal satu sel non-blank setelah baris header. */
+    private static boolean adaBarisData(Sheet sheet, int barisHeader) {
+        for (int r = barisHeader + 1; r <= sheet.getLastRowNum(); r++) {
+            if (!teksBaris(sheet.getRow(r)).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> teksBaris(Row row) {
+        List<String> hasil = new ArrayList<>();
+        if (row == null) {
+            return hasil;
+        }
+        for (Cell cell : row) {
+            String teks = teks(cell);
+            if (!teks.isBlank()) {
+                hasil.add(teks);
+            }
+        }
+        return hasil;
+    }
+
+    private static String teks(Row row, int kolom) {
+        return row == null ? "" : teks(row.getCell(kolom));
+    }
+
+    private static String teks(Cell cell) {
+        if (cell == null) {
+            return "";
+        }
+        return switch (cell.getCellType()) {
+            case STRING -> cell.getStringCellValue().trim();
+            case NUMERIC -> String.valueOf((long) cell.getNumericCellValue());
+            case BOOLEAN -> String.valueOf(cell.getBooleanCellValue());
+            default -> "";
+        };
+    }
+
+    private static void masuk(AktorKantin peran) {
+        TenantContext.set(IdentitasKantin.builder()
+                .userId("tester")
+                .sekolahId(SEKOLAH_ID)
+                .peran(peran)
+                .build());
+    }
+}
