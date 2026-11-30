@@ -28,6 +28,15 @@ curl -X POST http://localhost:8082/api/v1/auth/login \
 Role dipetakan dari email: `kasir@…`->kasir, `pengelola@…`->pengelola,
 `tu@…`->tu, `bendahara@…`->bendahara, lainnya->admin.
 
+### Kunci setelah password salah
+
+Shim ini menyimpan hitungan kegagalan di Redis, bukan di komponen React. Setelah
+**5 kali password salah dalam 60 detik** dari kombinasi IP + username yang sama,
+request berikutnya ditolak **429** dengan header `Retry-After: 30` selama
+**30 detik**. Refresh halaman login tidak mengulang waktu tunggu. Login berhasil
+menghapus hitungan dan kunci. Bila Redis mati, pengecekan bersifat fail-open
+(mengikuti keputusan pilot kantin).
+
 **Gerbang keamanan:** kelas shim `@Profile("local")` **dan**
 `kantin.dev-login.enabled=true`. Default `false` -> endpoint tetap **401**
 (parity ADR-0002: kantin-be tanpa login sendiri).

@@ -1,10 +1,12 @@
 package com.asqi.scholia_kantin_be.dev;
 
 import com.asqi.scholia_kantin_be.component.exception.UnauthorizedException;
+import com.asqi.scholia_kantin_be.config.ratelimit.RateLimitProperties;
 import com.asqi.scholia_kantin_be.config.security.jwt.JwtConfigValues;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.util.Optional;
@@ -30,6 +32,7 @@ class DevLoginControllerTest {
     private DevTokenService tokenService;
     private DevLoginValidator validator;
     private DevSekolahLookup sekolahLookup;
+    private DevLoginLockout lockout;
     private DevLoginController controller;
     private MockHttpServletResponse response;
 
@@ -39,13 +42,21 @@ class DevLoginControllerTest {
         validator = mock(DevLoginValidator.class);
         sekolahLookup = mock(DevSekolahLookup.class);
         JwtConfigValues jwtConfig = new JwtConfigValues(); // default "skoolia-cookies"
-        controller = new DevLoginController(tokenService, validator, sekolahLookup, jwtConfig);
+        lockout = mock(DevLoginLockout.class);
+        controller = new DevLoginController(tokenService, validator, sekolahLookup,
+                jwtConfig, lockout, new RateLimitProperties());
         response = new MockHttpServletResponse();
 
         // Default: sekolah 1 seperti hasil seed dev (nama & logo dari tabel sekolah).
         when(sekolahLookup.cari(anyLong()))
                 .thenReturn(new DevSekolahLookup.InfoSekolah(
                         1L, "SMP Negeri 1 Skoolia", "https://contoh.test/logo-sekolah-1.png"));
+    }
+
+    private MockHttpServletRequest request() {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setRemoteAddr("10.1.2.3");
+        return req;
     }
 
     @Test
@@ -58,7 +69,7 @@ class DevLoginControllerTest {
                 .thenReturn("token-uji");
 
         var hasil = controller.login(
-                new DevLoginRequest(null, "pengelola1", "Kantin#2026"), response);
+                new DevLoginRequest(null, "pengelola1", "Kantin#2026"), request(), response);
 
         assertThat(hasil.getBody()).isNotNull();
         assertThat(hasil.getBody().getData().token()).isEqualTo("token-uji");
@@ -78,7 +89,7 @@ class DevLoginControllerTest {
         when(validator.autentikasi(anyString(), anyString())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> controller.login(
-                new DevLoginRequest(null, "salah", "salah"), response))
+                new DevLoginRequest(null, "salah", "salah"), request(), response))
                 .isInstanceOf(UnauthorizedException.class);
 
         assertThat(response.getHeader("Set-Cookie")).isNull();
@@ -95,7 +106,7 @@ class DevLoginControllerTest {
         when(tokenService.terbitkan(anyString(), anyLong(), anyString(), anyString(), anyLong()))
                 .thenReturn("token-tu");
 
-        controller.login(new DevLoginRequest("tu1", null, "Kantin#2026"), response);
+        controller.login(new DevLoginRequest("tu1", null, "Kantin#2026"), request(), response);
 
         verify(validator).autentikasi("tu1", "Kantin#2026");
     }
@@ -115,7 +126,7 @@ class DevLoginControllerTest {
                         "https://contoh.test/logo-sekolah-10.png"));
 
         var hasil = controller.login(
-                new DevLoginRequest(null, "kasir10", "Kantin#2026"), response);
+                new DevLoginRequest(null, "kasir10", "Kantin#2026"), request(), response);
 
         assertThat(hasil.getBody()).isNotNull();
         DevLoginResponse.Sekolah sekolah = hasil.getBody().getData().user().sekolah();
@@ -126,6 +137,48 @@ class DevLoginControllerTest {
         assertThat(sekolah.logoUrl())
                 .as("logo sekolah (sekolah.logo_url) harus ikut dikirim ke FE")
                 .isEqualTo("https://contoh.test/logo-sekolah-10.png");
+    }
+
+    @Test
+    @DisplayName("Kunci aktif → 429 dengan Retry-After, token tidak diterbitkan")
+    void kunciAktifDitolak429() {
+        when(lockout.terkunci("10.1.2.3", "kasir10")).thenReturn(true);
+        when(lockout.sisaDetik("10.1.2.3", "kasir10")).thenReturn(7L);
+
+        var hasil = controller.login(
+                new DevLoginRequest(null, "kasir10", "Kantin#2026"), request(), response);
+
+        assertThat(hasil.getStatusCode().value()).isEqualTo(429);
+        assertThat(hasil.getBody().getCode()).isEqualTo(429);
+        assertThat(response.getHeader("Retry-After")).isEqualTo("7");
+        assertThat(hasil.getBody().getMessage()).contains("7 detik");
+        verify(tokenService, never())
+                .terbitkan(anyString(), anyLong(), anyString(), anyString(), anyLong());
+    }
+
+    @Test
+    @DisplayName("Password salah → kegagalan dicatat di lockout")
+    void gagalLoginDicatat() {
+        when(validator.autentikasi(anyString(), anyString())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> controller.login(
+                new DevLoginRequest(null, "kasir10", "salah"), request(), response))
+                .isInstanceOf(UnauthorizedException.class);
+        verify(lockout).catatGagal("10.1.2.3", "kasir10");
+    }
+
+    @Test
+    @DisplayName("Login berhasil → lockout dibersihkan")
+    void loginBerhasilBersihkanLockout() {
+        when(validator.autentikasi("kasir10", "Kantin#2026"))
+                .thenReturn(Optional.of(new DevLoginValidator.AkunDev(
+                        14L, 10L, "kasir10", "Rizky Pratama", "PETUGAS")));
+        when(tokenService.terbitkan(anyString(), anyLong(), anyString(), anyString(), anyLong()))
+                .thenReturn("token-kasir10");
+
+        controller.login(new DevLoginRequest(null, "kasir10", "Kantin#2026"), request(), response);
+
+        verify(lockout).bersihkan("10.1.2.3", "kasir10");
     }
 
     @Test
@@ -140,7 +193,7 @@ class DevLoginControllerTest {
                 .thenReturn(new DevSekolahLookup.InfoSekolah(1L, "SMP Negeri 1 Skoolia", null));
 
         var hasil = controller.login(
-                new DevLoginRequest(null, "admin1", "Kantin#2026"), response);
+                new DevLoginRequest(null, "admin1", "Kantin#2026"), request(), response);
 
         assertThat(hasil.getBody().getData().user().sekolah().logoUrl()).isNull();
         assertThat(hasil.getBody().getData().user().sekolah().nama()).isEqualTo("SMP Negeri 1 Skoolia");

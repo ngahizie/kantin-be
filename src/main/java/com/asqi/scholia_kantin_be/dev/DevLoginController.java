@@ -1,9 +1,12 @@
 package com.asqi.scholia_kantin_be.dev;
 
 import com.asqi.scholia_kantin_be.component.exception.UnauthorizedException;
+import com.asqi.scholia_kantin_be.config.ratelimit.RateLimitProperties;
 import com.asqi.scholia_kantin_be.config.security.jwt.JwtConfigValues;
+import com.asqi.scholia_kantin_be.helper.AlamatKlien;
 import com.asqi.scholia_kantin_be.payload.response.CommonResponse;
 import com.asqi.scholia_kantin_be.payload.response.Response;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Endpoint login <b>shim dev</b> — meniru {@code POST /api/v1/auth/login}
@@ -44,16 +48,31 @@ public class DevLoginController {
     private final DevLoginValidator validator;
     private final DevSekolahLookup sekolahLookup;
     private final JwtConfigValues jwtConfig;
+    private final DevLoginLockout lockout;
+    private final RateLimitProperties rateLimitProperties;
 
     @PostMapping("login")
     public ResponseEntity<Response<DevLoginResponse>> login(@RequestBody DevLoginRequest request,
+                                                            HttpServletRequest httpRequest,
                                                             HttpServletResponse response) {
         String username = request.username() != null && !request.username().isBlank()
                 ? request.username()
                 : request.email();
+        String ip = AlamatKlien.ip(httpRequest, rateLimitProperties.getTrustedProxies());
+        if (lockout.terkunci(ip, username)) {
+            long sisa = lockout.sisaDetik(ip, username);
+            response.setHeader("Retry-After", String.valueOf(sisa));
+            return CommonResponse.tooManyRequests(
+                    "Terlalu banyak password salah. Coba lagi dalam " + sisa + " detik.");
+        }
 
-        DevLoginValidator.AkunDev akun = validator.autentikasi(username, request.password())
-                .orElseThrow(() -> new UnauthorizedException("Username atau password salah"));
+        Optional<DevLoginValidator.AkunDev> hasil = validator.autentikasi(username, request.password());
+        if (hasil.isEmpty()) {
+            lockout.catatGagal(ip, username);
+            throw new UnauthorizedException("Username atau password salah");
+        }
+        DevLoginValidator.AkunDev akun = hasil.get();
+        lockout.bersihkan(ip, username);
 
         String token = tokenService.terbitkan(
                 akun.username(), akun.id(), akun.nama(), akun.role(), akun.sekolahId());
