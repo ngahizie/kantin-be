@@ -1,9 +1,12 @@
 package com.asqi.scholia_kantin_be.dto.auth;
 
 import com.asqi.scholia_kantin_be.enums.AktorKantin;
+import com.asqi.scholia_kantin_be.enums.JenisLaporan;
 import com.asqi.scholia_kantin_be.enums.SumberToken;
 import lombok.Builder;
 import lombok.Data;
+
+import java.util.List;
 
 /**
  * Konteks pemanggil — untuk FE mengetahui siapa yang login & haknya.
@@ -27,4 +30,17 @@ public class KonteksResponse {
     private boolean punyaSekolah;
     /** Batas idle auto-logout dalam detik, dibaca FE untuk timer peringatan. */
     private long idleTimeoutSeconds;
+
+    /**
+     * Jenis laporan yang boleh dibaca peran ini — dihitung backend dari
+     * {@code AksesLaporan}, sumber yang sama dengan endpoint data &amp; ekspor
+     * (issue #466).
+     *
+     * <p>FE <b>wajib</b> memakai daftar ini untuk menyembunyikan menu dan
+     * menjaga route laporan; jangan menebak dari {@link #peran}. Kosong
+     * (bukan {@code null}) bila peran tidak berhak atas laporan apa pun,
+     * mis. {@code PETUGAS_KANTIN}. Ini lapisan kenyamanan — penegakan tetap
+     * di backend (PRD §11.5).
+     */
+    private List<JenisLaporan> laporanDiizinkan;
 }

@@ -56,7 +56,7 @@ Batas per-subjek ditegakkan di dalam `KontrolKartuController#ubahBlokir`.
 | `PUT` | `/api/admin/siswa/{siswaId}/kartu` | admin | §9.6 — *Manajemen Siswa & Kartu Sementara: Admin* | Fitur sementara Admin Sekolah — ganti/lepas kartu RFID atomik |
 | `PATCH` | `/api/admin/siswa/{siswaId}/status` | admin | §9.6 — *Manajemen Siswa & Kartu Sementara: Admin* | Fitur sementara Admin Sekolah — aktivasi/nonaktivasi siswa |
 | `POST` | `/api/auth/cabut` | tu, admin | — | di luar keputusan #250 — dipertahankan |
-| `GET` | `/api/auth/me` | — | — | di luar keputusan #250 — dipertahankan |
+| `GET` | `/api/auth/me` | — | — | di luar keputusan #250 — dipertahankan. Respons memuat `laporanDiizinkan` (daftar jenis laporan yang boleh dibaca peran ini, dihitung dari `AksesLaporan`) agar FE tidak menyelaraskan matriks ini secara manual (#466) |
 | `GET` | `/api/kasir/sesi/aktif` | kasir | §9.6 — *Kasir: Petugas kantin (create, read)* | PRD diikuti |
 | `POST` | `/api/kasir/sesi/buka` | kasir | §9.6 — *Kasir: Petugas kantin (create, read)* | PRD diikuti |
 | `GET` | `/api/kasir/sesi/{sesiId}` | kasir | §9.6 — *Kasir: Petugas kantin (create, read)* | PRD diikuti |

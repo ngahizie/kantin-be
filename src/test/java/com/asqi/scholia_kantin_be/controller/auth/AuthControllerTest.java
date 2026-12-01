@@ -25,6 +25,8 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 import java.time.Instant;
 import java.util.Date;
 
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -127,5 +129,32 @@ class AuthControllerTest {
                 .andExpect(status().isOk());
 
         verify(blacklist).cabut(eq("rusak"), eq(0L));
+    }
+
+    @Test
+    @DisplayName("#466: /me mengirim laporanDiizinkan dari AksesLaporan, bukan tebakan FE")
+    void meMengirimLaporanDiizinkan() throws Exception {
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.peran").value("ADMIN_SEKOLAH"))
+                .andExpect(jsonPath("$.data.laporanDiizinkan").isArray())
+                .andExpect(jsonPath("$.data.laporanDiizinkan", hasItem("PENJUALAN")))
+                .andExpect(jsonPath("$.data.laporanDiizinkan", hasItem("PEMBATALAN")))
+                .andExpect(jsonPath("$.data.laporanDiizinkan", not(hasItem("KERUGIAN_STOK"))));
+    }
+
+    @Test
+    @DisplayName("#466: peran tanpa akses laporan → array kosong, bukan null")
+    void meLaporanKosongUntukPetugas() throws Exception {
+        TenantContext.set(IdentitasKantin.builder()
+                .userId("99")
+                .sekolahId(7L)
+                .peran(AktorKantin.PETUGAS_KANTIN)
+                .build());
+
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.laporanDiizinkan").isArray())
+                .andExpect(jsonPath("$.data.laporanDiizinkan").isEmpty());
     }
 }

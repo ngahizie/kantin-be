@@ -6,6 +6,7 @@ import com.asqi.scholia_kantin_be.enums.AktorKantin;
 import com.asqi.scholia_kantin_be.enums.SumberToken;
 import com.asqi.scholia_kantin_be.payload.response.CommonResponse;
 import com.asqi.scholia_kantin_be.payload.response.Response;
+import com.asqi.scholia_kantin_be.security.AksesLaporan;
 import com.asqi.scholia_kantin_be.security.IdentitasKantin;
 import com.asqi.scholia_kantin_be.security.PerluPeran;
 import com.asqi.scholia_kantin_be.security.blacklist.TokenBlacklistPort;
@@ -61,6 +62,7 @@ public class AuthController {
                 .siswaId(identitas.getSiswaId())
                 .punyaSekolah(identitas.punyaSekolah())
                 .idleTimeoutSeconds(idleSesi.detik())
+                .laporanDiizinkan(AksesLaporan.untuk(identitas.getPeran()))
                 .build();
 
         return CommonResponse.data(konteks);
