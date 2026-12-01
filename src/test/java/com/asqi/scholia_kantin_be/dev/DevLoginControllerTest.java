@@ -244,6 +244,42 @@ class DevLoginControllerTest {
         assertThat(response.getHeader("Set-Cookie")).isNull();
         verify(tokenService, never())
                 .terbitkan(anyString(), anyLong(), anyString(), anyString(), anyLong());
+        verify(lockout, never()).bersihkan(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Peran null → 401 (fail-closed), bukan NPE/500")
+    void peranNullDitolak() {
+        when(validator.autentikasi("tanpaperan", "Kantin#2026"))
+                .thenReturn(Optional.of(new DevLoginValidator.AkunDev(
+                        98L, 1L, "tanpaperan", "Penguji", null)));
+
+        assertThatThrownBy(() -> controller.login(
+                new DevLoginRequest(null, "tanpaperan", "Kantin#2026"), request(), response))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("tidak dikenali");
+
+        assertThat(response.getHeader("Set-Cookie")).isNull();
+        verify(tokenService, never())
+                .terbitkan(anyString(), anyLong(), anyString(), anyString(), anyLong());
+    }
+
+    @Test
+    @DisplayName("Peran kotor dinormalisasi sekali: currentRole, roles[], dan klaim token konsisten")
+    void peranKotorDinormalisasiSekali() {
+        when(validator.autentikasi("kepsek10", "Kantin#2026"))
+                .thenReturn(Optional.of(new DevLoginValidator.AkunDev(
+                        11L, 10L, "kepsek10", "Hendra Kusuma (Kepsek)", " kepsek ")));
+        when(tokenService.terbitkan(anyString(), anyLong(), anyString(), anyString(), anyLong()))
+                .thenReturn("token-kepsek10");
+
+        var hasil = controller.login(
+                new DevLoginRequest(null, "kepsek10", "Kantin#2026"), request(), response);
+
+        assertThat(hasil.getBody().getData().user().currentRole()).isEqualTo("kepsek");
+        assertThat(hasil.getBody().getData().user().roles()).containsExactly("ROLE_KEPSEK");
+        verify(tokenService).terbitkan(eq("kepsek10"), eq(11L), anyString(),
+                eq("KEPSEK"), eq(10L));
     }
 
     @Test
