@@ -73,13 +73,12 @@ public class DevLoginController {
             throw new UnauthorizedException("Username atau password salah");
         }
         DevLoginValidator.AkunDev akun = hasil.get();
+        // Fail-closed: peran tak dikenal ditolak sebelum token terbit.
+        PeranDev peran = petakanPeran(akun.role());
         lockout.bersihkan(ip, username);
-        // Validasi peran sebelum menerbitkan token: peran tak dikenali harus
-        // gagal tertutup, bukan mengeluarkan token dengan peran FE yang salah.
-        String peranFe = roleFe(akun.role());
 
         String token = tokenService.terbitkan(
-                akun.username(), akun.id(), akun.nama(), akun.role(), akun.sekolahId());
+                akun.username(), akun.id(), akun.nama(), peran.token(), akun.sekolahId());
 
         // Parity admin-be: token juga dipasang sebagai cookie agar sumber daya
         // yang dimuat browser tanpa header Authorization (mis. <img> dari
@@ -94,7 +93,7 @@ public class DevLoginController {
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
 
         log.info("[DEV-LOGIN] token diterbitkan untuk {} (role={}, sekolah={})",
-                akun.username(), akun.role(), akun.sekolahId());
+                akun.username(), peran.token(), akun.sekolahId());
 
         DevSekolahLookup.InfoSekolah sekolah = sekolahLookup.cari(akun.sekolahId());
 
@@ -104,29 +103,27 @@ public class DevLoginController {
                         akun.id(),
                         akun.nama(),
                         akun.username(),
-                        peranFe,
-                        List.of("ROLE_" + akun.role()),
+                        peran.fe(),
+                        List.of("ROLE_" + peran.token()),
                         new DevLoginResponse.Sekolah(sekolah.id(), sekolah.nama(), sekolah.logoUrl())));
 
         return CommonResponse.data(body, "Login berhasil (dev shim)");
     }
 
-    /**
-     * Petakan peran akun seed ke nilai {@code currentRole} yang dikenal FE.
-     *
-     * <p><b>Fail-closed:</b> peran di luar daftar ditolak dengan 401. Mengubah
-     * peran tak dikenali menjadi {@code admin} menyamarkan hak dan memicu 403
-     * di endpoint yang memang tidak boleh diakses peran itu (issue #464).
-     */
-    private String roleFe(String role) {
+    /** Nilai peran untuk klaim token dan untuk {@code currentRole} FE. */
+    record PeranDev(String token, String fe) {
+    }
+
+    /** Normalisasi peran akun seed; peran di luar daftar ditolak (fail-closed). */
+    private PeranDev petakanPeran(String role) {
         String normal = role == null ? "" : role.trim().toUpperCase(Locale.ROOT);
         return switch (normal) {
-            case "PETUGAS" -> "kasir";
-            case "PENGELOLA" -> "pengelola";
-            case "TATA_USAHA" -> "tu";
-            case "BENDAHARA" -> "bendahara";
-            case "KEPSEK" -> "kepsek";
-            case "ADMIN_SEKOLAH" -> "admin";
+            case "PETUGAS" -> new PeranDev(normal, "kasir");
+            case "PENGELOLA" -> new PeranDev(normal, "pengelola");
+            case "TATA_USAHA" -> new PeranDev(normal, "tu");
+            case "BENDAHARA" -> new PeranDev(normal, "bendahara");
+            case "KEPSEK" -> new PeranDev(normal, "kepsek");
+            case "ADMIN_SEKOLAH" -> new PeranDev(normal, "admin");
             default -> {
                 log.warn("[DEV-LOGIN] Peran akun dev tidak dikenali: {}", role);
                 throw new UnauthorizedException("Peran akun dev tidak dikenali");
