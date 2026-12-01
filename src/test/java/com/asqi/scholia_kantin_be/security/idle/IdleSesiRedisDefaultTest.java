@@ -9,17 +9,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 /**
- * Kunci nilai <b>fallback</b> {@code @Value} batas idle (tindak lanjut review #476).
- *
- * <p>{@code application.properties} sudah memakai default 900 detik, tetapi anotasi
- * {@code @Value} menyimpan fallback sendiri yang dipakai bila properti tidak
- * tersedia (konteks uji, profil lain, atau properti terhapus). Sebelumnya fallback
- * itu 120 detik, sehingga ada jalur yang diam-diam memakai 2 menit sementara
- * dokumentasi dan endpoint {@code /api/auth/me} menyebut 900.
- *
- * <p>Uji ini sengaja menjalankan konteks <b>tanpa</b> memuat
- * {@code application.properties} — satu-satunya cara mengeksekusi jalur fallback
- * anotasi, karena uji lain selalu mengoper nilai langsung ke konstruktor.
+ * Menjalankan {@link IdleSesiRedis} tanpa {@code application.properties} agar jalur
+ * fallback {@code @Value} ikut diuji, bukan hanya nilai yang dioper ke konstruktor.
  */
 @DisplayName("#476 — fallback batas idle (IdleSesiRedis)")
 class IdleSesiRedisDefaultTest {
