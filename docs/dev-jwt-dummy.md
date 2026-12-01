@@ -21,12 +21,15 @@ Lalu jalankan app (profil `local`) dan login dari FE:
 ```bash
 curl -X POST http://localhost:8082/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@skoolia.id","password":"password123","sekolah_id":10}'
-# -> { code:200, data:{ token:"eyJ...", user:{ currentRole:"admin", ... } } }
+  -d '{"username":"kepsek10","password":"Kantin#2026"}'
+# -> { code:200, data:{ token:"eyJ...", user:{ currentRole:"kepsek",
+#       roles:["ROLE_KEPSEK"], ... } } }
 ```
 
-Role dipetakan dari email: `kasir@…`->kasir, `pengelola@…`->pengelola,
-`tu@…`->tu, `bendahara@…`->bendahara, lainnya->admin.
+Role diambil dari akun seed (`pengguna.role`), bukan dari isian email:
+`PETUGAS`→`kasir`, `PENGELOLA`→`pengelola`, `TATA_USAHA`→`tu`,
+`BENDAHARA`→`bendahara`, `KEPSEK`→`kepsek`, `ADMIN_SEKOLAH`→`admin`.
+Peran di luar daftar itu ditolak 401, bukan disamarkan sebagai admin.
 
 ### Kunci setelah password salah
 

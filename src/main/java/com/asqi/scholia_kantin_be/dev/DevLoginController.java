@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -73,6 +74,9 @@ public class DevLoginController {
         }
         DevLoginValidator.AkunDev akun = hasil.get();
         lockout.bersihkan(ip, username);
+        // Validasi peran sebelum menerbitkan token: peran tak dikenali harus
+        // gagal tertutup, bukan mengeluarkan token dengan peran FE yang salah.
+        String peranFe = roleFe(akun.role());
 
         String token = tokenService.terbitkan(
                 akun.username(), akun.id(), akun.nama(), akun.role(), akun.sekolahId());
@@ -100,22 +104,33 @@ public class DevLoginController {
                         akun.id(),
                         akun.nama(),
                         akun.username(),
-                        roleFe(akun.role()),
+                        peranFe,
                         List.of("ROLE_" + akun.role()),
                         new DevLoginResponse.Sekolah(sekolah.id(), sekolah.nama(), sekolah.logoUrl())));
 
         return CommonResponse.data(body, "Login berhasil (dev shim)");
     }
 
-    /** Role gaya FE ({@code admin|pengelola|tu|bendahara|kasir}) untuk {@code currentRole}. */
+    /**
+     * Petakan peran akun seed ke nilai {@code currentRole} yang dikenal FE.
+     *
+     * <p><b>Fail-closed:</b> peran di luar daftar ditolak dengan 401. Mengubah
+     * peran tak dikenali menjadi {@code admin} menyamarkan hak dan memicu 403
+     * di endpoint yang memang tidak boleh diakses peran itu (issue #464).
+     */
     private String roleFe(String role) {
-        return switch (role) {
+        String normal = role == null ? "" : role.trim().toUpperCase(Locale.ROOT);
+        return switch (normal) {
             case "PETUGAS" -> "kasir";
             case "PENGELOLA" -> "pengelola";
             case "TATA_USAHA" -> "tu";
             case "BENDAHARA" -> "bendahara";
-            // FE belum punya role kepsek (UserRole hanya 5 nilai) → tampil sebagai admin.
-            default -> "admin";
+            case "KEPSEK" -> "kepsek";
+            case "ADMIN_SEKOLAH" -> "admin";
+            default -> {
+                log.warn("[DEV-LOGIN] Peran akun dev tidak dikenali: {}", role);
+                throw new UnauthorizedException("Peran akun dev tidak dikenali");
+            }
         };
     }
 }

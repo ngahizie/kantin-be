@@ -6,6 +6,8 @@ import com.asqi.scholia_kantin_be.config.security.jwt.JwtConfigValues;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
@@ -15,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -179,6 +182,68 @@ class DevLoginControllerTest {
         controller.login(new DevLoginRequest(null, "kasir10", "Kantin#2026"), request(), response);
 
         verify(lockout).bersihkan("10.1.2.3", "kasir10");
+    }
+
+    @Test
+    @DisplayName("kepsek10 → currentRole kepsek dan roles ROLE_KEPSEK")
+    void kepsek10DipetakanKeKepsek() {
+        when(validator.autentikasi("kepsek10", "Kantin#2026"))
+                .thenReturn(Optional.of(new DevLoginValidator.AkunDev(
+                        11L, 10L, "kepsek10", "Hendra Kusuma (Kepsek)", "KEPSEK")));
+        when(tokenService.terbitkan(anyString(), anyLong(), anyString(), anyString(), anyLong()))
+                .thenReturn("token-kepsek10");
+        when(sekolahLookup.cari(10L))
+                .thenReturn(new DevSekolahLookup.InfoSekolah(
+                        10L, "SMP Negeri 10 Skoolia", null));
+
+        var hasil = controller.login(
+                new DevLoginRequest(null, "kepsek10", "Kantin#2026"), request(), response);
+
+        assertThat(hasil.getBody().getData().user().currentRole()).isEqualTo("kepsek");
+        assertThat(hasil.getBody().getData().user().roles()).containsExactly("ROLE_KEPSEK");
+        verify(tokenService).terbitkan(eq("kepsek10"), eq(11L), anyString(),
+                eq("KEPSEK"), eq(10L));
+    }
+
+    @ParameterizedTest(name = "{0} → currentRole {1}, roles ROLE_{2}")
+    @CsvSource({
+            "kasir1, kasir, PETUGAS",
+            "pengelola1, pengelola, PENGELOLA",
+            "tu1, tu, TATA_USAHA",
+            "bendahara1, bendahara, BENDAHARA",
+            "kepsek10, kepsek, KEPSEK",
+            "admin10, admin, ADMIN_SEKOLAH",
+    })
+    @DisplayName("Regresi pemetaan semua peran akun seed")
+    void semuaPeranSeedTerpetakan(String username, String peranFe, String peranToken) {
+        when(validator.autentikasi(username, "Kantin#2026"))
+                .thenReturn(Optional.of(new DevLoginValidator.AkunDev(
+                        1L, 1L, username, "Penguji", peranToken)));
+        when(tokenService.terbitkan(anyString(), anyLong(), anyString(), anyString(), anyLong()))
+                .thenReturn("token-" + peranToken);
+
+        var hasil = controller.login(
+                new DevLoginRequest(null, username, "Kantin#2026"), request(), response);
+
+        assertThat(hasil.getBody().getData().user().currentRole()).isEqualTo(peranFe);
+        assertThat(hasil.getBody().getData().user().roles())
+                .containsExactly("ROLE_" + peranToken);
+    }
+
+    @Test
+    @DisplayName("Peran tak dikenali → 401 dan token tidak diterbitkan")
+    void peranTakDikenaliDitolak() {
+        when(validator.autentikasi("aneh", "Kantin#2026"))
+                .thenReturn(Optional.of(new DevLoginValidator.AkunDev(
+                        99L, 1L, "aneh", "Penguji", "TIDAK_DIKENAL")));
+
+        assertThatThrownBy(() -> controller.login(
+                new DevLoginRequest(null, "aneh", "Kantin#2026"), request(), response))
+                .isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("tidak dikenali");
+        assertThat(response.getHeader("Set-Cookie")).isNull();
+        verify(tokenService, never())
+                .terbitkan(anyString(), anyLong(), anyString(), anyString(), anyLong());
     }
 
     @Test
