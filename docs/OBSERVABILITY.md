@@ -138,7 +138,7 @@ peringatan 60 detik sebelum logout dan mengirim heartbeat saat ada aktivitas.
 
 | Konfigurasi | Default | Arti |
 |---|---|---|
-| `KANTIN_AUTH_IDLE_TIMEOUT_SECONDS` | `120` | 2 menit untuk uji cepat; naikkan ke `300` (5 menit) atau `900` (15 menit) setelah uji |
+| `KANTIN_AUTH_IDLE_TIMEOUT_SECONDS` | `900` | 15 menit, dihitung sejak sesi terautentikasi pertama setelah login |
 
 Redis mati bersifat fail-open, mengikuti keputusan pilot yang sama dengan
 blacklist token. Konsekuensinya, saat Redis mati pengecekan idle tidak
