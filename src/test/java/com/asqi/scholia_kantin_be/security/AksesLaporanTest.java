@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Kunci anti-drift SEC-04 (issue #391): hak akses <b>per jenis laporan</b>
@@ -177,6 +178,51 @@ class AksesLaporanTest {
             return Arrays.asList(p.value());
         } catch (NoSuchMethodException ex) {
             throw new AssertionError("Method tidak ditemukan: " + e.method(), ex);
+        }
+    }
+
+    @Test
+    @DisplayName("#466: kepsek mendapat laporan yang boleh, tanpa PEMBATALAN/STOK/SETORAN_TU/PER_SISWA")
+    void daftarKepsek() {
+        List<JenisLaporan> daftar = AksesLaporan.untuk(AktorKantin.KEPSEK);
+        assertThat(daftar).isNotEmpty()
+                .contains(JenisLaporan.PENJUALAN, JenisLaporan.PENJUALAN_ITEM,
+                        JenisLaporan.SALDO_MENGENDAP, JenisLaporan.REKONSILIASI,
+                        JenisLaporan.KERUGIAN_STOK, JenisLaporan.RIWAYAT_TRANSAKSI)
+                .doesNotContain(JenisLaporan.PEMBATALAN, JenisLaporan.STOK,
+                        JenisLaporan.SETORAN_TU, JenisLaporan.PER_SISWA);
+    }
+
+    @Test
+    @DisplayName("#466: bendahara dapat PEMBATALAN, admin tidak dapat KERUGIAN_STOK/SETORAN_TU")
+    void daftarBendaharaDanAdmin() {
+        assertThat(AksesLaporan.untuk(AktorKantin.TU_SEKOLAH))
+                .contains(JenisLaporan.PEMBATALAN, JenisLaporan.SETORAN_TU);
+        assertThat(AksesLaporan.untuk(AktorKantin.ADMIN_SEKOLAH))
+                .contains(JenisLaporan.PEMBATALAN)
+                .doesNotContain(JenisLaporan.KERUGIAN_STOK, JenisLaporan.SETORAN_TU);
+    }
+
+    @Test
+    @DisplayName("#466: petugas kantin & peran null → daftar kosong, bukan null")
+    void daftarKosongTanpaHak() {
+        assertThat(AksesLaporan.untuk(AktorKantin.PETUGAS_KANTIN)).isNotNull().isEmpty();
+        assertThat(AksesLaporan.untuk(null)).isNotNull().isEmpty();
+    }
+
+    @Test
+    @DisplayName("#466: daftar == boleh() untuk semua peran & jenis, dan tak bisa diubah pemanggil")
+    void daftarKonsistenDenganBoleh() {
+        for (AktorKantin peran : AktorKantin.values()) {
+            List<JenisLaporan> daftar = AksesLaporan.untuk(peran);
+            for (JenisLaporan jenis : JenisLaporan.values()) {
+                assertThat(daftar.contains(jenis))
+                        .as("%s / %s", peran, jenis)
+                        .isEqualTo(AksesLaporan.boleh(jenis, peran));
+            }
+            assertThatThrownBy(() -> daftar.add(JenisLaporan.PENJUALAN))
+                    .as("daftar harus tak bermutasi")
+                    .isInstanceOf(UnsupportedOperationException.class);
         }
     }
 }

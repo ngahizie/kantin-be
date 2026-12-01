@@ -3,9 +3,11 @@ package com.asqi.scholia_kantin_be.security;
 import com.asqi.scholia_kantin_be.enums.AktorKantin;
 import com.asqi.scholia_kantin_be.enums.JenisLaporan;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -111,5 +113,30 @@ public final class AksesLaporan {
      */
     public static boolean boleh(JenisLaporan jenis, AktorKantin peran) {
         return peran != null && peran(jenis).contains(peran);
+    }
+
+    /**
+     * Daftar jenis laporan yang boleh dibaca {@code peran}, urut sesuai
+     * deklarasi {@link JenisLaporan}.
+     *
+     * <p>Dipakai {@code GET /api/auth/me} (issue #466) agar FE tidak menebak
+     * hak akses dari {@code peran} mentah. Daftar ini dihitung dari peta yang
+     * sama dengan penegakan {@link PerluPeran} &amp; ekspor, jadi sidebar dan
+     * route guard tidak bisa tertinggal saat matriks berubah.
+     *
+     * @param peran peran pemanggil; {@code null} → daftar kosong (fail-closed)
+     * @return daftar tak bermutasi; kosong (bukan {@code null}) bila tak berhak
+     */
+    public static List<JenisLaporan> untuk(AktorKantin peran) {
+        if (peran == null) {
+            return List.of();
+        }
+        List<JenisLaporan> daftar = new ArrayList<>();
+        for (JenisLaporan jenis : JenisLaporan.values()) {
+            if (boleh(jenis, peran)) {
+                daftar.add(jenis);
+            }
+        }
+        return List.copyOf(daftar);
     }
 }

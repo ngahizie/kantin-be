@@ -21,7 +21,7 @@
 
 | Method | Path | Peran | Keterangan |
 |---|---|---|---|
-| `GET` | `/api/auth/me` | semua (terautentikasi) | Identitas + tenant + peran + sumber dari token (diagnostik sesi FE). Respons memuat `idleTimeoutSeconds` (batas auto-logout idle) supaya FE tidak hardcode angkanya (#463) |
+| `GET` | `/api/auth/me` | semua (terautentikasi) | Identitas + tenant + peran + sumber dari token (diagnostik sesi FE). Respons memuat `idleTimeoutSeconds` (batas auto-logout idle) supaya FE tidak hardcode angkanya (#463) dan `laporanDiizinkan` — daftar `JenisLaporan` yang boleh dibaca peran ini, dihitung dari `AksesLaporan` (#466). FE **wajib** memakai `laporanDiizinkan` untuk menyembunyikan menu & menjaga route laporan, bukan menebak dari `peran`; array kosong (bukan `null`) bila tidak berhak (mis. `PETUGAS_KANTIN`) |
 | `POST` | `/api/auth/cabut` | TU, admin | Cabut token pemanggil (blacklist Redis, TTL = sisa umur token) |
 
 > kantin-be **tanpa login sendiri** (ADR-0002) — token RS256 dari SKOOLIA.
