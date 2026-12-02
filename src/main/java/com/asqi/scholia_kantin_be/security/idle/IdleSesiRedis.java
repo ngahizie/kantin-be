@@ -161,6 +161,23 @@ public class IdleSesiRedis {
         }
     }
 
+    /**
+     * Hapus kunci sesi idle milik token — dipanggil saat token dicabut
+     * (issue #469).
+     *
+     * <p>Tanpa ini kunci lama tetap ada sampai sisa umur JWT habis, padahal
+     * tokennya sudah masuk blacklist: tidak berbahaya, tetapi menumpuk.
+     * Kegagalan Redis tidak menggagalkan pencabutan — blacklist tetap menolak
+     * tokennya.
+     */
+    public void hapus(Claims claims, String token, SumberToken sumber) {
+        try {
+            redis.delete(kunci(claims, token, sumber));
+        } catch (RuntimeException e) {
+            log.warn("Hapus kunci sesi idle gagal (diabaikan): {}", e.getMessage());
+        }
+    }
+
     /** Bentuk kunci Redis dari {@code jti} atau hash token. */
     String kunci(Claims claims, String token, SumberToken sumber) {
         String jti = claims == null ? null : claims.get("jti", String.class);

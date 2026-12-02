@@ -45,6 +45,7 @@ class AuthControllerTest {
 
     private TokenBlacklistPort blacklist;
     private KantinJwtDecoder decoder;
+    private IdleSesiRedis idleSesi;
     private MockMvc mockMvc;
 
     private static class PrincipalResolver implements HandlerMethodArgumentResolver {
@@ -65,7 +66,8 @@ class AuthControllerTest {
         blacklist = mock(TokenBlacklistPort.class);
         decoder = mock(KantinJwtDecoder.class);
 
-        AuthController controller = new AuthController(blacklist, decoder, mock(IdleSesiRedis.class));
+        idleSesi = mock(IdleSesiRedis.class);
+        AuthController controller = new AuthController(blacklist, decoder, idleSesi);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setCustomArgumentResolvers(new PrincipalResolver())
                 .build();
@@ -156,5 +158,34 @@ class AuthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.laporanDiizinkan").isArray())
                 .andExpect(jsonPath("$.data.laporanDiizinkan").isEmpty());
+    }
+
+    @Test
+    @DisplayName("#469: setelah cabut, kunci sesi idle token itu ikut dihapus")
+    void cabutMenghapusKunciIdle() throws Exception {
+        Claims claims = mock(Claims.class);
+        when(claims.getExpiration()).thenReturn(Date.from(Instant.now().plusSeconds(600)));
+        when(decoder.verifikasi(eq("tok-2"), any(SumberToken.class))).thenReturn(claims);
+
+        mockMvc.perform(post("/api/auth/cabut")
+                        .header("Authorization", "Bearer tok-2"))
+                .andExpect(status().isOk());
+
+        verify(blacklist).cabut(eq("tok-2"), any(Long.class));
+        verify(idleSesi).hapus(claims, "tok-2", SumberToken.ADMIN);
+    }
+
+    @Test
+    @DisplayName("#469: token tak valid → blacklist tetap diisi, kunci idle tidak disentuh")
+    void cabutTokenTakValidTidakMenghapusIdle() throws Exception {
+        when(decoder.verifikasi(anyString(), any(SumberToken.class)))
+                .thenThrow(new JwtException("rusak") {});
+
+        mockMvc.perform(post("/api/auth/cabut")
+                        .header("Authorization", "Bearer rusak"))
+                .andExpect(status().isOk());
+
+        verify(blacklist).cabut(eq("rusak"), eq(0L));
+        verify(idleSesi, never()).hapus(any(), anyString(), any());
     }
 }
