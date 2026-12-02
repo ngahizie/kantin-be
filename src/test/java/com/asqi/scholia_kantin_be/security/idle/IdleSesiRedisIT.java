@@ -105,7 +105,6 @@ class IdleSesiRedisIT {
     }
 
     @Test
-@Test
     @DisplayName("cek latar belakang tidak menyegarkan cap waktu")
     void cekLatarBelakangTidakMenyegarkan() throws Exception {
         sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN);

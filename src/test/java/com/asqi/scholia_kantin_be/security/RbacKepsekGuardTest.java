@@ -163,11 +163,18 @@ class RbacKepsekGuardTest {
     }
 
     @Test
-    @DisplayName("cabut token staf (aksi sensitif) tertutup untuk kepsek")
-    void cabutTokenTertutupUntukKepsek() {
-        assertThat(peranPada(AuthController.class, "cabut",
-                HttpServletRequest.class, IdentitasKantin.class))
-                .doesNotContain(AktorKantin.KEPSEK);
+    @DisplayName("#469: cabut token terbuka untuk semua peran — self-revoke hanya mencabut token pemanggil")
+    void cabutTokenTerbukaUntukSemuaPeran() throws NoSuchMethodException {
+        Method cabut = AuthController.class.getDeclaredMethod("cabut",
+                HttpServletRequest.class, IdentitasKantin.class);
+
+        // Keputusan #469: mencabut token sendiri bukan aksi tulis data, dan
+        // endpoint ini tidak bisa mencabut token orang lain. Karena itu kasir
+        // (dan kepsek) harus bisa mengakhiri sesinya; sebelumnya hanya admin/TU
+        // sehingga sesi kasir tidak pernah benar-benar berakhir.
+        assertThat(cabut.getAnnotation(PerluPeran.class))
+                .as("cabut tidak dibatasi @PerluPeran = semua peran terautentikasi")
+                .isNull();
     }
 
     @Test
