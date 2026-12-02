@@ -81,6 +81,9 @@ public class JwtAuthTokenFilter extends OncePerRequestFilter {
     /** Cookie token milik kantin-fe; nilainya JSON string (berkutip). */
     static final String COOKIE_FE = "kantin_access_token";
 
+    /** Header penanda request latar belakang; nilai {@code true} = jangan segarkan idle. */
+    static final String HEADER_BACKGROUND_POLL = "X-Background-Poll";
+
     private final KantinJwtDecoder decoder;
     private final KlaimResolver klaimResolver;
     private final JwtConfigValues configValues;
@@ -127,10 +130,11 @@ public class JwtAuthTokenFilter extends OncePerRequestFilter {
                 return;
             }
 
-            // Idle: cek + segarkan atomik dalam satu round-trip Redis. Dijalankan
-            // setelah identitas tervalidasi agar request cacat tidak memperpanjang
-            // sesi (review PR #463).
-            if (!idleSesi.periksaDanSegarkan(hasil.claims(), token, hasil.sumber())) {
+            // Idle: request latar belakang hanya cek, tidak menyegarkan cap waktu.
+            boolean sesiAktif = permintaanLatarBelakang(request)
+                    ? idleSesi.periksaTanpaSegarkan(hasil.claims(), token, hasil.sumber())
+                    : idleSesi.periksaDanSegarkan(hasil.claims(), token, hasil.sumber());
+            if (!sesiAktif) {
                 tolak(response, 401, "Sesi berakhir karena tidak ada aktivitas "
                         + idleSesi.detik() + " detik. Silakan masuk kembali.");
                 return;
@@ -268,6 +272,12 @@ public class JwtAuthTokenFilter extends OncePerRequestFilter {
             bersih = bersih.substring(1, bersih.length() - 1).trim();
         }
         return bersih.isEmpty() ? null : bersih;
+    }
+
+    /** True bila header {@value #HEADER_BACKGROUND_POLL} bernilai {@code true}. */
+    static boolean permintaanLatarBelakang(HttpServletRequest request) {
+        String nilai = request.getHeader(HEADER_BACKGROUND_POLL);
+        return nilai != null && "true".equalsIgnoreCase(nilai.trim());
     }
 
     private void tolak(HttpServletResponse response, int status, String message) throws IOException {

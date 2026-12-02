@@ -136,6 +136,13 @@ aktivitas ... detik". Endpoint `GET /api/auth/me` mengembalikan nilai batas itu
 ke frontend sebagai `data.idleTimeoutSeconds`; frontend memakainya untuk
 peringatan 60 detik sebelum logout dan mengirim heartbeat saat ada aktivitas.
 
+Request yang bukan aktivitas pengguna — polling latar belakang dan cek sesi saat
+tab kembali terlihat — **tidak** menyegarkan cap waktu. Klien menandainya dengan
+header `X-Background-Poll: true`; filter JWT tetap menolak **401** bila sesi sudah
+melewati batas, tetapi tidak memperbarui `idle:<issuer>:<jti>`. Tanpa penanda itu,
+semua request ber-JWT dianggap aktivitas. Header ini tidak mengubah otorisasi:
+klien yang salah mengirimnya paling jauh memperpendek sesinya sendiri.
+
 | Konfigurasi | Default | Arti |
 |---|---|---|
 | `KANTIN_AUTH_IDLE_TIMEOUT_SECONDS` | `900` | 15 menit, dihitung sejak sesi terautentikasi pertama setelah login |

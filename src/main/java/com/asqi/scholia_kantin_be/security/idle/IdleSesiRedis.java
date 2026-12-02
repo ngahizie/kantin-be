@@ -71,6 +71,24 @@ public class IdleSesiRedis {
     private static final DefaultRedisScript<Long> SKRIP =
             new DefaultRedisScript<>(LUA, Long.class);
 
+    /** Cek tanpa menyegarkan cap waktu; kunci baru tetap dibuat sebagai titik awal. */
+    private static final String LUA_TANPA_SEGARKAN = """
+            local lama = redis.call('GET', KEYS[1])
+            local sekarang = tonumber(ARGV[1])
+            local batas = tonumber(ARGV[2])
+            if not lama then
+              redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[3])
+              return 1
+            end
+            if (sekarang - tonumber(lama)) > batas then
+              return 0
+            end
+            return 1
+            """;
+
+    private static final DefaultRedisScript<Long> SKRIP_TANPA_SEGARKAN =
+            new DefaultRedisScript<>(LUA_TANPA_SEGARKAN, Long.class);
+
     private final StringRedisTemplate redis;
     private final Duration batasIdle;
     private final MetrikSesiIdle metrik;
@@ -109,11 +127,22 @@ public class IdleSesiRedis {
      *         sesi baru dan bila Redis tidak bisa dihubungi (fail-open)
      */
     public boolean periksaDanSegarkan(Claims claims, String token, SumberToken sumber) {
+        return periksa(claims, token, sumber, SKRIP);
+    }
+
+    /** Cek sesi tanpa memperbarui cap waktu aktivitas. */
+    public boolean periksaTanpaSegarkan(Claims claims, String token, SumberToken sumber) {
+        return periksa(claims, token, sumber, SKRIP_TANPA_SEGARKAN);
+    }
+
+    /** Jalankan skrip idle terpilih; {@code false} hanya bila sesi sudah idle. */
+    private boolean periksa(Claims claims, String token, SumberToken sumber,
+                            DefaultRedisScript<Long> skrip) {
         String kunci = kunci(claims, token, sumber);
         long sekarang = System.currentTimeMillis();
         long ttl = Math.max(1, ttlPenyimpanan(claims).toMillis());
         try {
-            Long hasil = redis.execute(SKRIP, List.of(kunci),
+            Long hasil = redis.execute(skrip, List.of(kunci),
                     String.valueOf(sekarang),
                     String.valueOf(batasIdle.toMillis()),
                     String.valueOf(ttl));
