@@ -174,6 +174,16 @@ dari batas idle, sesi tidak akan pernah kedaluwarsa. Sebelum menurunkan batas,
 pastikan tidak ada polling ber-JWT dengan interval di bawah batas tersebut, atau
 kecualikan endpoint polling dari penyegaran idle.
 
+**Pencabutan sesi (issue #469):** `POST /api/auth/cabut` menghapus kunci
+`idle:<issuer>:<jti>` milik token yang dicabut, sehingga kunci tidak menumpuk
+sampai JWT kedaluwarsa. Endpoint ini terbuka untuk semua peran terautentikasi —
+kasir juga harus bisa mengakhiri sesinya sendiri, bukan hanya admin/TU.
+
+Pencabutan **tidak** berlaku lintas aplikasi: token yang sama tetap sah di
+layanan SKOOLIA lain sampai `exp`. Ini batasan yang disetujui untuk pilot;
+pencabutan lintas aplikasi harus dikerjakan di penerbit token (`admin-be`), di
+luar repo ini.
+
 ## 5. Konfigurasi
 
 | Properti | Default | Fungsi |

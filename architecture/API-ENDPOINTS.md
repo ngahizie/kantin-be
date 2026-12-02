@@ -22,7 +22,7 @@
 | Method | Path | Peran | Keterangan |
 |---|---|---|---|
 | `GET` | `/api/auth/me` | semua (terautentikasi) | Identitas + tenant + peran + sumber dari token (diagnostik sesi FE). Respons memuat `idleTimeoutSeconds` (batas auto-logout idle) supaya FE tidak hardcode angkanya (#463) dan `laporanDiizinkan` — daftar `JenisLaporan` yang boleh dibaca peran ini, dihitung dari `AksesLaporan` (#466). FE **wajib** memakai `laporanDiizinkan` untuk menyembunyikan menu & menjaga route laporan, bukan menebak dari `peran`; array kosong (bukan `null`) bila tidak berhak (mis. `PETUGAS_KANTIN`) |
-| `POST` | `/api/auth/cabut` | TU, admin | Cabut token pemanggil (blacklist Redis, TTL = sisa umur token) |
+| `POST` | `/api/auth/cabut` | semua (terautentikasi) | Cabut token pemanggil: blacklist Redis (TTL = sisa umur token) **dan** hapus kunci sesi idle token itu agar tidak menumpuk (#469). Berlaku di kantin-be saja — layanan SKOOLIA lain menerima token sampai `exp` |
 
 > kantin-be **tanpa login sendiri** (ADR-0002) — token RS256 dari SKOOLIA.
 > Endpoint `cabut` mencabut token yang dikelola platform (akun nonaktif, token bocor).

@@ -105,6 +105,7 @@ class IdleSesiRedisIT {
     }
 
     @Test
+@Test
     @DisplayName("cek latar belakang tidak menyegarkan cap waktu")
     void cekLatarBelakangTidakMenyegarkan() throws Exception {
         sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN);
@@ -135,5 +136,16 @@ class IdleSesiRedisIT {
 
         assertThat(redis.opsForValue().get(KUNCI)).isNotNull();
         assertThat(redis.getExpire(KUNCI)).isPositive();
+    }
+
+    @Test
+    @DisplayName("#469: hapus() menghilangkan kunci idle token yang dicabut")
+    void hapusMenghapusKunci() {
+        sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN);
+        assertThat(redis.hasKey(KUNCI)).isTrue();
+
+        sesi.hapus(claims, "tok", SumberToken.ADMIN);
+
+        assertThat(redis.hasKey(KUNCI)).isFalse();
     }
 }

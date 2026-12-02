@@ -8,7 +8,6 @@ import com.asqi.scholia_kantin_be.payload.response.CommonResponse;
 import com.asqi.scholia_kantin_be.payload.response.Response;
 import com.asqi.scholia_kantin_be.security.AksesLaporan;
 import com.asqi.scholia_kantin_be.security.IdentitasKantin;
-import com.asqi.scholia_kantin_be.security.PerluPeran;
 import com.asqi.scholia_kantin_be.security.blacklist.TokenBlacklistPort;
 import com.asqi.scholia_kantin_be.security.idle.IdleSesiRedis;
 import io.jsonwebtoken.Claims;
@@ -71,12 +70,18 @@ public class AuthController {
     /**
      * Cabut token yang dipakai pada permintaan ini (self-revoke).
      *
-     * <p>Berguna saat pengguna keluar perangkat bersama atau token bocor.
-     * Hanya admin sekolah / TU yang boleh — dicatat agar tidak disalahgunakan.
-     * Token bertahan di blacklist sampai kedaluwarsa alaminya.
+     * <p>Berguna saat pengguna keluar perangkat bersama, token bocor, atau sesi
+     * diakhiri karena idle. Terbuka untuk <b>semua peran terautentikasi</b>:
+     * endpoint ini hanya bisa mencabut token pemanggil sendiri, jadi kasir pun
+     * harus bisa mengakhiri sesinya (issue #469).
+     *
+     * <p>Token masuk blacklist sampai kedaluwarsa alaminya, dan kunci sesi idle
+     * milik token itu ikut dihapus supaya tidak menumpuk sampai JWT habis.
+     * Pencabutan hanya berlaku di kantin-be — layanan SKOOLIA lain tetap
+     * menerima token sampai {@code exp} (batasan yang disetujui; lihat
+     * {@code docs/OBSERVABILITY.md}).
      */
     @PostMapping("cabut")
-    @PerluPeran({AktorKantin.ADMIN_SEKOLAH, AktorKantin.TU_SEKOLAH})
     public ResponseEntity<Response<Void>> cabut(HttpServletRequest request,
                                                 @AuthenticationPrincipal IdentitasKantin identitas) {
         String token = ambilToken(request);
@@ -84,36 +89,44 @@ public class AuthController {
             return CommonResponse.badRequest("Tidak ada token untuk dicabut pada permintaan ini");
         }
 
-        long sisaDetik = hitungSisaDetik(token);
-        blacklist.cabut(token, sisaDetik);
+        Verifikasi verifikasi = verifikasi(token);
+        blacklist.cabut(token, verifikasi.sisaDetik());
+        if (verifikasi.claims() != null) {
+            idleSesi.hapus(verifikasi.claims(), token, verifikasi.sumber());
+        }
 
         log.info("Token dicabut oleh aktor {} (sekolah {}), sisa umur {} detik",
-                identitas.getUserId(), identitas.getSekolahId(), Math.max(sisaDetik, 0));
+                identitas.getUserId(), identitas.getSekolahId(), Math.max(verifikasi.sisaDetik(), 0));
 
         return CommonResponse.success("Token dicabut");
     }
 
-    /** Sisa umur token (detik); 0 bila sudah kedaluwarsa / tak diketahui. */
-    private long hitungSisaDetik(String token) {
+    /** Hasil verifikasi token: klaim, issuer yang cocok, dan sisa umurnya. */
+    private record Verifikasi(Claims claims, SumberToken sumber, long sisaDetik) {
+    }
+
+    /**
+     * Verifikasi token ke tiap issuer. Klaim {@code null} bila tidak ada issuer
+     * yang cocok — token rusak/asing tetap dicabut dengan TTL 0 agar blacklist
+     * tidak menyimpan entri tanpa arti.
+     */
+    private Verifikasi verifikasi(String token) {
         try {
-            // Coba kedua issuer; ambil exp dari yang berhasil.
             for (SumberToken sumber : SumberToken.values()) {
                 try {
                     Claims claims = decoder.verifikasi(token, sumber);
                     Instant exp = claims.getExpiration() == null
                             ? null : claims.getExpiration().toInstant();
-                    if (exp == null) {
-                        return 0;
-                    }
-                    return exp.getEpochSecond() - Instant.now().getEpochSecond();
+                    long sisa = exp == null ? 0 : exp.getEpochSecond() - Instant.now().getEpochSecond();
+                    return new Verifikasi(claims, sumber, sisa);
                 } catch (JwtException ignored) {
                     // coba issuer berikutnya
                 }
             }
         } catch (RuntimeException e) {
-            log.warn("Gagal menghitung sisa umur token: {}", e.getMessage());
+            log.warn("Gagal memverifikasi token saat mencabut: {}", e.getMessage());
         }
-        return 0;
+        return new Verifikasi(null, null, 0);
     }
 
     private String ambilToken(HttpServletRequest request) {
