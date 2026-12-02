@@ -37,8 +37,19 @@ Shim ini menyimpan hitungan kegagalan di Redis, bukan di komponen React. Setelah
 **5 kali password salah dalam 60 detik** dari kombinasi IP + username yang sama,
 request berikutnya ditolak **429** dengan header `Retry-After: 30` selama
 **30 detik**. Refresh halaman login tidak mengulang waktu tunggu. Login berhasil
-menghapus hitungan dan kunci. Bila Redis mati, pengecekan bersifat fail-open
-(mengikuti keputusan pilot kantin).
+menghapus hitungan dan kunci.
+
+Bila Redis tidak bisa dihubungi, shim **tidak** lagi gagal-terbuka: setiap
+kegagalan juga dicatat di memori proses, sehingga lockout tetap berjalan per
+instance (5 kali salah → kunci 30 detik) dan kunci dari instance lain ikut
+dicerminkan agar tidak hilang saat Redis mati di tengah masa kuncinya
+(issue #479). Batas percobaan per 30 detik tetap ada walaupun Redis mati;
+yang hilang hanya sifat lintas instance dan lintas restart.
+
+Kunci memakai **IP + hash(username)**: mengganti IP/jaringan memulai hitungan
+baru, dan setiap username punya hitungan sendiri. Ini keputusan by design —
+kontrol utama ada di kredensial, lockout hanya memperlambat percobaan berulang
+dari klien yang sama.
 
 **Gerbang keamanan:** kelas shim `@Profile("local")` **dan**
 `kantin.dev-login.enabled=true`. Default `false` -> endpoint tetap **401**

@@ -111,6 +111,22 @@ class DevLoginLockoutIT {
         assertThat(redis.keys("devlogin:*")).isEmpty();
     }
 
+    @Test
+    @DisplayName("kunci Redis dicerminkan ke memori sehingga bertahan saat kunci Redis hilang")
+    void kunciDicerminkanKeMemori() {
+        for (int i = 0; i < DevLoginLockout.BATAS_GAGAL; i++) {
+            lockout.catatGagal(IP, "uji479");
+        }
+        assertThat(lockout.terkunci(IP, "uji479")).isTrue();
+
+        // Simulasi Redis kehilangan kunci (restart tanpa persist / eviction).
+        hapusKunciUji();
+
+        assertThat(lockout.terkunci(IP, "uji479"))
+                .as("kunci cadangan memori harus tetap berlaku sampai masa kuncinya habis")
+                .isTrue();
+    }
+
     /** Hash SHA-256 dari username uji yang sudah dinormalisasi. */
     private static String hashUji() {
         try {
