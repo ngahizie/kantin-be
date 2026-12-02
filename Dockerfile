@@ -42,7 +42,10 @@ FROM azul/zulu-openjdk-alpine:25
 # tidak ada, POI gagal dengan "Fontconfig head is null" → GET /api/laporan/ekspor
 # balas 500 (bug #215). Dinyatakan EKSPLISIT agar tidak bergantung pada
 # dependensi transitif Alpine yang bisa berubah.
-RUN apk add --no-cache tzdata ttf-dejavu fontconfig curl && \
+# Perbarui paket Alpine (OpenSSL dsb.) agar gate Trivy tidak gagal karena CVE
+# yang sudah punya perbaikan di repo Alpine 3.24.
+RUN apk upgrade --no-cache && \
+    apk add --no-cache tzdata ttf-dejavu fontconfig curl && \
     addgroup -S appgroup && adduser -S appuser -G appgroup
 
 ENV TZ=Asia/Jakarta
