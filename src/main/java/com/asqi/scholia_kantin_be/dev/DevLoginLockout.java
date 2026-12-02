@@ -1,6 +1,7 @@
 package com.asqi.scholia_kantin_be.dev;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -63,6 +64,7 @@ public class DevLoginLockout {
     private final Map<KunciLokal, Catatan> lokal = new ConcurrentHashMap<>();
     private final AtomicInteger jumlahCatat = new AtomicInteger();
 
+    @Autowired
     public DevLoginLockout(StringRedisTemplate redis) {
         this(redis, Clock.systemUTC());
     }
