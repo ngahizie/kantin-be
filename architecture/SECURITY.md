@@ -190,6 +190,8 @@ Sesuai keputusan pilot di `docs/checklist-pra-rilis.md §D`, jalur infrastruktur
 | **Adapter cek UID siswa** (`UidSiswaRestClient`) | Endpoint admin-be gagal / 4xx / 5xx ⇒ kembalikan `null` ("tidak diketahui") | Integrasi tak siap tidak boleh menolak registrasi Kartu Tamu yang sah (Q7) | Keunikan UID lokal antar Kartu Tamu di DB `kantin_db`, RBAC admin, audit log | `integrasi_fail_open_total{adapter="uid_siswa"}` |
 
 > Jalur autentikasi & verifikasi mesin-ke-mesin (`/api/webhook/**`, `/api/internal/**`, dan `KantinJwtDecoder`) tetap **gagal-tertutup (*fail-closed*)** (§1, §5.1, §7) dan **tidak** tercakup pengecualian di atas.
+
+> **Shim login dev** (`DevLoginController` + `DevLoginLockout`, hanya `@Profile("local")` dengan `kantin.dev-login.enabled=true`) juga **tidak** termasuk pengecualian di atas. Sejak issue #479, setiap password salah dicatat juga di memori proses, sehingga lockout 5×/30 detik tetap berlaku per instance saat Redis mati dan kunci yang sedang aktif tidak hilang ketika Redis pulih. Yang hilang saat Redis mati hanya sifat lintas instance/restart, bukan batas percobaannya. Kunci memakai `IP + hash(username)`; ganti IP memulai hitungan baru (by design, didokumentasikan di `docs/dev-jwt-dummy.md`).
 - ✅ **Webhook masuk diamankan (B34)** — `/api/webhook/{sumber}` wajib HMAC-SHA256
   sah + anti-replay (timestamp) + allowlist IP opsional; rahasia dari
   `KANTIN_WEBHOOK_SECRET` (kosong ⇒ 503, gagal-tertutup). Idempotency per event id
