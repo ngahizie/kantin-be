@@ -109,4 +109,56 @@ class JwtAuthTokenFilterIdleTest {
         verify(idleSesi, never()).periksaDanSegarkan(any(), any(), any());
         verifyNoInteractions(chain);
     }
+
+    @Test
+    @DisplayName("header X-Background-Poll: true → cek tanpa menyegarkan")
+    void latarBelakangMemakaiCekTanpaSegarkan() throws Exception {
+        when(idleSesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).thenReturn(true);
+
+        MockHttpServletRequest request = request();
+        request.addHeader(JwtAuthTokenFilter.HEADER_BACKGROUND_POLL, "true");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        filter.doFilter(request, response, chain);
+
+        verify(idleSesi).periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN);
+        verify(idleSesi, never()).periksaDanSegarkan(any(), any(), any());
+        verify(chain).doFilter(any(), any());
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("header latar belakang + sesi idle → 401")
+    void latarBelakangIdleDitolak() throws Exception {
+        when(idleSesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).thenReturn(false);
+        when(idleSesi.detik()).thenReturn(900L);
+
+        MockHttpServletRequest request = request();
+        request.addHeader(JwtAuthTokenFilter.HEADER_BACKGROUND_POLL, "true");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        filter.doFilter(request, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(response.getContentAsString()).contains("tidak ada aktivitas");
+        verifyNoInteractions(chain);
+    }
+
+    @Test
+    @DisplayName("hanya nilai true yang dianggap penanda latar belakang")
+    void penandaLatarBelakangHanyaTrue() {
+        assertThat(JwtAuthTokenFilter.permintaanLatarBelakang(berheader("TRUE"))).isTrue();
+        assertThat(JwtAuthTokenFilter.permintaanLatarBelakang(berheader(" true "))).isTrue();
+        assertThat(JwtAuthTokenFilter.permintaanLatarBelakang(berheader("false"))).isFalse();
+        assertThat(JwtAuthTokenFilter.permintaanLatarBelakang(berheader("1"))).isFalse();
+        assertThat(JwtAuthTokenFilter.permintaanLatarBelakang(new MockHttpServletRequest())).isFalse();
+    }
+
+    private MockHttpServletRequest berheader(String nilai) {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/auth/me");
+        request.addHeader(JwtAuthTokenFilter.HEADER_BACKGROUND_POLL, nilai);
+        return request;
+    }
 }

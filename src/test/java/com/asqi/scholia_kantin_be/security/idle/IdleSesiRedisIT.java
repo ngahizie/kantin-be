@@ -103,4 +103,37 @@ class IdleSesiRedisIT {
         Duration ttl = Duration.ofSeconds(redis.getExpire(KUNCI));
         assertThat(ttl).isLessThanOrEqualTo(Duration.ofSeconds(5));
     }
+
+    @Test
+    @DisplayName("cek latar belakang tidak menyegarkan cap waktu")
+    void cekLatarBelakangTidakMenyegarkan() throws Exception {
+        sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN);
+        String sebelum = redis.opsForValue().get(KUNCI);
+
+        Thread.sleep(200);
+
+        assertThat(sesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
+        assertThat(redis.opsForValue().get(KUNCI)).isEqualTo(sebelum);
+    }
+
+    @Test
+    @DisplayName("cek latar belakang tetap menolak sesi yang sudah idle")
+    void cekLatarBelakangTetapMenolakSaatIdle() throws Exception {
+        sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN);
+        String sebelum = redis.opsForValue().get(KUNCI);
+
+        Thread.sleep(1_200);
+
+        assertThat(sesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).isFalse();
+        assertThat(redis.opsForValue().get(KUNCI)).isEqualTo(sebelum);
+    }
+
+    @Test
+    @DisplayName("cek latar belakang pada sesi baru membuat kunci awal")
+    void cekLatarBelakangMembuatKunciAwal() {
+        assertThat(sesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
+
+        assertThat(redis.opsForValue().get(KUNCI)).isNotNull();
+        assertThat(redis.getExpire(KUNCI)).isPositive();
+    }
 }

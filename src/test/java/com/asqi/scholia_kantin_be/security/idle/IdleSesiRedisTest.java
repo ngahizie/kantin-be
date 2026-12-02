@@ -128,4 +128,35 @@ class IdleSesiRedisTest {
         verify(redis).execute(any(), anyList(), anyString(), anyString(), ttl.capture());
         assertThat(Long.parseLong(ttl.getValue())).isEqualTo(24L * 60 * 60 * 1000);
     }
+
+    @Test
+    @DisplayName("cek latar belakang: satu round-trip, tidak menaikkan metrik")
+    void cekLatarBelakangSatuRoundTrip() {
+        when(redis.execute(any(), anyList(), any(), any(), any())).thenReturn(1L);
+
+        assertThat(sesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
+
+        verify(redis, times(1)).execute(any(), anyList(), any(), any(), any());
+        verify(metrik, never()).ditolak();
+        verify(metrik, never()).failOpen();
+    }
+
+    @Test
+    @DisplayName("cek latar belakang saat idle → ditolak dan metrik ditolak naik")
+    void cekLatarBelakangIdleDitolak() {
+        when(redis.execute(any(), anyList(), any(), any(), any())).thenReturn(0L);
+
+        assertThat(sesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).isFalse();
+        verify(metrik).ditolak();
+    }
+
+    @Test
+    @DisplayName("cek latar belakang saat Redis mati → fail-open")
+    void cekLatarBelakangRedisMatiFailOpen() {
+        when(redis.execute(any(), anyList(), any(), any(), any()))
+                .thenThrow(new RuntimeException("down"));
+
+        assertThat(sesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
+        verify(metrik).failOpen();
+    }
 }
