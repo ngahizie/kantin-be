@@ -88,7 +88,7 @@ public class IdleSesiRedis {
 
     @Autowired
     public IdleSesiRedis(StringRedisTemplate redis,
-                         @Value("${kantin.auth.idle-timeout-seconds:120}") long detik,
+                         @Value("${kantin.auth.idle-timeout-seconds:900}") long detik,
                          ObjectProvider<MetrikSesiIdle> metrikProvider) {
         this(redis, detik, metrikProvider.getIfAvailable());
     }
