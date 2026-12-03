@@ -1,0 +1,29 @@
+fix(laporan): selaraskan status KARTU_STOK jadi 404 + tolerate null pada baris (#484)
+
+Menyelaraskan PR #491 dengan PR #490 (issue #487) setelah review: keduanya
+menyentuh eksporKartuStok() sehingga harus punya satu kontrak HTTP.
+
+- Menu KARTU_STOK yang tidak ada / bukan milik tenant pemanggil sekarang
+  dijawab 404 (NotFoundEntity "Menu tidak ditemukan") — sama dengan endpoint
+  JSON /api/laporan/kartu-stok/{menuId}. Sebelumnya PR ini menjawab 400.
+- Uji LaporanExportKetahananTest disesuaikan (NotFoundEntity).
+- Pembangun baris memakai helper baris(...) yang toleran null (Arrays.asList);
+  List.of(...) menolak null sehingga field boxed yang kosong (harga satuan
+  laporan per kategori, modal/HPP yang disamarkan untuk Admin Sekolah,
+  voidAt kosong, nama menu/petugas null) memicu NPE -> HTTP 500.
+- Daftar dari service domain dinormalkan lewat daftarAman(): null berarti
+  "tidak ada data", bukan NPE.
+- Agregat null ditolak 400 dengan pesan ramah lewat wajib().
+- Pipeline ekspor dibungkus try/catch yang mencatat konteks permintaan
+  (sekolahId, jenis, periode): kondisi DB sibuk dicatat WARN, kegagalan lain
+  ERROR + stack trace. Exception tetap diteruskan agar GlobalExceptionHandler
+  memetakan timeout/kunci DB -> 503 dan kesalahan lain -> 500.
+- GlobalExceptionHandler: handler DataAccessException baru memeriksa SQLState
+  pada rantai cause (MetrikDatabaseSibuk.sqlState). Query yang dibatalkan SET
+  LOCAL statement_timeout (57014) yang tiba sebagai UncategorizedSQLException
+  kini dijawab 503 + Retry-After, bukan 500.
+- KARTU_STOK tanpa menuId ditolak 400 (dulu berkas kosong menyesatkan).
+
+Catatan merge: bila PR #490 (issue #487) lebih dulu masuk, konflik pada
+eksporKartuStok() diselesaikan dengan menyimpan versi #490 (pagination semua
+halaman lewat kartuStokItemLengkap) + helper baris(...) dari PR ini.

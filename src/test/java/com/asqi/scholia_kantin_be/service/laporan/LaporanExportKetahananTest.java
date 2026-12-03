@@ -1,6 +1,7 @@
 package com.asqi.scholia_kantin_be.service.laporan;
 
 import com.asqi.scholia_kantin_be.component.exception.InvalidOperationException;
+import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisBarangMasuk;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisKerugianStok;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisPembatalanKasir;
@@ -178,13 +179,14 @@ class LaporanExportKetahananTest {
     }
 
     @Test
-    @DisplayName("KARTU_STOK untuk menu yang tidak ada ditolak 400, bukan berkas kosong")
+    @DisplayName("KARTU_STOK untuk menu yang tidak ada dijawab 404 (sama dengan endpoint JSON)")
     void kartuStokMenuTidakDitemukanDitolak() {
-        when(stok.kartuStokItem(eq(SEKOLAH_ID), eq(MENU_ID), anyInt())).thenReturn(null);
+        when(stok.kartuStokItemLengkap(eq(SEKOLAH_ID), eq(MENU_ID)))
+                .thenThrow(new NotFoundEntity("Menu tidak ditemukan"));
 
         assertThatThrownBy(() -> service.ekspor(SEKOLAH_ID, JenisLaporan.KARTU_STOK,
                 null, null, null, MENU_ID, null))
-                .isInstanceOf(InvalidOperationException.class)
+                .isInstanceOf(NotFoundEntity.class)
                 .hasMessageContaining("tidak ditemukan");
     }
 
@@ -270,7 +272,7 @@ class LaporanExportKetahananTest {
         when(stok.kerugianStok(eq(SEKOLAH_ID), any(), any(), any(), anyInt(), anyInt()))
                 .thenReturn(Page.empty());
         when(stok.barangMasuk(eq(SEKOLAH_ID), any(), any(), any())).thenReturn(List.of());
-        when(stok.kartuStokItem(eq(SEKOLAH_ID), eq(MENU_ID), anyInt()))
+        when(stok.kartuStokItemLengkap(eq(SEKOLAH_ID), eq(MENU_ID)))
                 .thenReturn(new KartuStokItem(MENU_ID, "Nasi Goreng", "porsi", 0, List.of()));
 
         when(pembatalan.pembatalanKasir(eq(SEKOLAH_ID), any(), any(), any(), any(Pageable.class)))
@@ -318,7 +320,7 @@ class LaporanExportKetahananTest {
         when(stok.barangMasuk(eq(SEKOLAH_ID), any(), any(), any()))
                 .thenReturn(List.of(new BarisBarangMasuk(null, null, null, null, null, 0, 0,
                         null, null, null, null, null)));
-        when(stok.kartuStokItem(eq(SEKOLAH_ID), eq(MENU_ID), anyInt()))
+        when(stok.kartuStokItemLengkap(eq(SEKOLAH_ID), eq(MENU_ID)))
                 .thenReturn(new KartuStokItem(MENU_ID, null, null, 0,
                         List.of(new KartuStokItem.BarisMutasi(null, null, null, null, 0, 0,
                                 null, null, null, null, null))));
