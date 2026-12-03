@@ -216,7 +216,7 @@ class LaporanExportServiceTest {
         // 200 baris halaman 0 + 1 baris halaman 1: tidak terpotong di 500/200.
         assertThat(baris.getValue()).hasSize(UkuranHalaman.UKURAN_MAKS + 1);
         assertThat(baris.getValue().get(0)).containsExactly(
-                "27-11-2026 08:00", "TRX-1", "1001", "Siswa 0", "7A", "PENJUALAN", "DEBIT",
+                "27-11-2026 08:00", "TRX-1", "1001", "Siswa 0", "7A", "Penjualan", "Debit (Keluar)",
                 15_000L, 35_000L, "Kasir 1", "Petugas 1");
     }
 

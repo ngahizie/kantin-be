@@ -34,6 +34,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -374,5 +375,47 @@ class LaporanExportMatriksTest {
                 .sekolahId(SEKOLAH_ID)
                 .peran(peran)
                 .build());
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // 3. Label bahasa manusia (issue #486)
+    // ────────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("#486: sel ekspor berisi label manusia, bukan nama enum/kode sistem")
+    void labelManusiaPadaSel() throws Exception {
+        assertTeks(JenisLaporan.KARTU_STOK, List.of("Barang Masuk", "Masuk"),
+                List.of("BARANG_MASUK", "MASUK"));
+        // BARANG_MASUK tidak mengekspor kolom jenis/arah (hanya qty & harga),
+        // jadi tidak ada nilai enum yang perlu diterjemahkan di sana.
+        assertTeks(JenisLaporan.KERUGIAN_STOK, List.of("Barang Rusak"),
+                List.of("BARANG_RUSAK"));
+        assertTeks(JenisLaporan.PEMBATALAN, List.of("Siswa"), List.of("SISWA"));
+        assertTeks(JenisLaporan.PER_SISWA, List.of("Sukses", "Debit (Keluar)", "Siswa #" + SISWA_ID),
+                List.of("SUKSES", "DEBIT"));
+        assertTeks(JenisLaporan.RIWAYAT_TRANSAKSI, List.of("Penjualan", "Debit (Keluar)"),
+                List.of("PENJUALAN", "DEBIT"));
+        assertTeks(JenisLaporan.REKONSILIASI, List.of("Cocok"), List.of("YA", "TIDAK — PERIKSA!"));
+        assertTeks(JenisLaporan.STOK, List.of("Tidak"), List.of());
+    }
+
+    /** Seluruh teks sel pada sheet pertama — cukup untuk memeriksa label. */
+    private void assertTeks(JenisLaporan jenis, List<String> wajib, List<String> terlarang) throws Exception {
+        LaporanExportService.HasilEkspor hasil = service.ekspor(SEKOLAH_ID, jenis,
+                null, null, null, MENU_ID, SISWA_ID);
+
+        List<String> semua = new ArrayList<>();
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(hasil.isi()))) {
+            Sheet sheet = wb.getSheetAt(0);
+            for (int r = 0; r <= sheet.getLastRowNum(); r++) {
+                semua.addAll(teksBaris(sheet.getRow(r)));
+            }
+        }
+
+        assertThat(semua).as("%s: label wajib ada", jenis).containsAll(wajib);
+        if (!terlarang.isEmpty()) {
+            assertThat(semua).as("%s: nilai mentah tidak boleh muncul", jenis)
+                    .doesNotContainAnyElementsOf(terlarang);
+        }
     }
 }
