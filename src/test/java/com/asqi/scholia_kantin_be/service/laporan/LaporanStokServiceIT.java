@@ -275,6 +275,53 @@ class LaporanStokServiceIT extends LaporanITSupport {
     }
 
     @Test
+    @DisplayName("#487: ekspor KARTU_STOK menjelajah semua halaman — 505 mutasi (> batas 500) utuh")
+    void eksporKartuStokSemuaHalaman() throws Exception {
+        // 505 mutasi sengaja melebihi satu halaman ekspor (500). Dulu ekspor hanya
+        // memanggil kartuStokItem(..., 500) sehingga 5 baris terlama hilang tanpa
+        // penanda; sekarang wajib terbaca semua lewat loop halaman.
+        jdbc.update("INSERT INTO riwayat_stok (id, sekolah_id, menu_id, arah, jenis, qty, "
+                + "stok_setelah, referensi_tipe, waktu, created_at) "
+                + "SELECT 800000 + g, ?, ?, 'MASUK', 'BARANG_MASUK', 1, g, 'UJI-487', now(), now() "
+                + "FROM generate_series(1, 505) g", SEKOLAH, MENU_A);
+
+        LaporanExportService.HasilEkspor hasil = exportService.ekspor(
+                SEKOLAH, JenisLaporan.KARTU_STOK, null, null, null, MENU_A);
+
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                new java.io.ByteArrayInputStream(hasil.isi()))) {
+            var sheet = workbook.getSheetAt(0);
+            long jumlahBarangMasuk = 0;
+            for (var row : sheet) {
+                for (var cell : row) {
+                    if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.STRING
+                            && "BARANG_MASUK".equals(cell.getStringCellValue())) {
+                        jumlahBarangMasuk++;
+                    }
+                }
+            }
+            assertThat(jumlahBarangMasuk).isEqualTo(505);
+        }
+    }
+
+    @Test
+    @DisplayName("#487: ekspor KARTU_STOK tanpa menuId → 400, bukan berkas kosong 200")
+    void eksporKartuStokTanpaMenuId() {
+        assertThatThrownBy(() -> exportService.ekspor(
+                SEKOLAH, JenisLaporan.KARTU_STOK, null, null, null, null))
+                .isInstanceOf(InvalidOperationException.class)
+                .hasMessageContaining("menuId");
+    }
+
+    @Test
+    @DisplayName("#487: ekspor KARTU_STOK untuk menu sekolah lain → 404")
+    void eksporKartuStokMenuSekolahLain() {
+        assertThatThrownBy(() -> exportService.ekspor(
+                SEKOLAH_LAIN, JenisLaporan.KARTU_STOK, null, null, null, MENU_A))
+                .isInstanceOf(com.asqi.scholia_kantin_be.component.exception.NotFoundEntity.class);
+    }
+
+    @Test
     @DisplayName("#375: ekspor STOK menjelajah semua halaman — 205 menu (> batas 200) utuh")
     void eksporStokSemuaHalaman() throws Exception {
         // 205 menu + baris stok, sengaja melebihi batas satu halaman (200) supaya

@@ -237,7 +237,7 @@ class LaporanExportMatriksTest {
                 .thenReturn(List.of(new BarisBarangMasuk(1L, MENU_ID, WAKTU,
                         JenisMutasiStok.BARANG_MASUK, ArahStok.MASUK, 10, 20, 9_000L,
                         9_000L, "PO-001", "Restock mingguan", "Deryl Fabiensyah")));
-        when(stok.kartuStokItem(eq(SEKOLAH_ID), eq(MENU_ID), anyInt()))
+        when(stok.kartuStokItemLengkap(eq(SEKOLAH_ID), eq(MENU_ID)))
                 .thenReturn(new KartuStokItem(MENU_ID, "Nasi Goreng", "porsi", 20,
                         List.of(new KartuStokItem.BarisMutasi(1L, WAKTU,
                                 JenisMutasiStok.BARANG_MASUK, ArahStok.MASUK, 10, 20,
