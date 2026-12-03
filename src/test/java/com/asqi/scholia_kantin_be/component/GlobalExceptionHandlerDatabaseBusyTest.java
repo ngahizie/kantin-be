@@ -13,6 +13,9 @@ import org.springframework.dao.DeadlockLoserDataAccessException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.jdbc.UncategorizedSQLException;
+
+import java.sql.SQLException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -109,6 +112,48 @@ class GlobalExceptionHandlerDatabaseBusyTest {
         assertThat(response.getStatusCode().value()).isEqualTo(503);
         assertThat(pesan(response)).contains("bersamaan");
         assertThat(response.getHeaders().getFirst("Retry-After")).isNotNull();
+    }
+
+    // ────────────────────────────────────────────────────────────────
+    // #484 — exception driver mentah (SQLState 57014) bukan 500
+    // ────────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("#484: UncategorizedSQLException 57014 (statement_timeout) dijawab 503, bukan 500")
+    void statementTimeoutMentahDijawab503() {
+        UncategorizedSQLException ex = new UncategorizedSQLException("ekspor laporan",
+                "SELECT ...", new SQLException("canceling statement due to statement timeout", "57014"));
+
+        var response = handler.handleDataAccessTakTerklasifikasi(ex);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(503);
+        assertThat(pesan(response)).contains("terlalu lama").contains("ulangi");
+        assertThat(response.getHeaders().getFirst("Retry-After")).isNotNull();
+        assertThat(hitung(MetrikDatabaseSibuk.JENIS_QUERY_TIMEOUT)).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("#484: SQLState sibuk lain (55P03 lock timeout) juga 503 dengan label lock")
+    void lockTimeoutMentahDijawab503() {
+        UncategorizedSQLException ex = new UncategorizedSQLException("kunci",
+                "UPDATE ...", new SQLException("canceling statement due to lock timeout", "55P03"));
+
+        var response = handler.handleDataAccessTakTerklasifikasi(ex);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(503);
+        assertThat(hitung(MetrikDatabaseSibuk.JENIS_KUNCI)).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("#484: kegagalan data lain tetap 500 generik (SQL tidak bocor ke klien)")
+    void kegagalanDataLainTetap500() {
+        UncategorizedSQLException ex = new UncategorizedSQLException("kolom salah",
+                "SELECT kolom_hilang FROM t", new SQLException("column does not exist", "42703"));
+
+        var response = handler.handleDataAccessTakTerklasifikasi(ex);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(500);
+        assertThat(pesan(response)).isEqualTo("Terjadi kesalahan pada server");
     }
 
     private double hitung(String jenis) {
