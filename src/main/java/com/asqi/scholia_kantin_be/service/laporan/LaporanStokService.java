@@ -1,5 +1,6 @@
 package com.asqi.scholia_kantin_be.service.laporan;
 
+import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisBarangMasuk;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisKerugianStok;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisStok;
@@ -26,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
@@ -51,6 +53,14 @@ public class LaporanStokService {
 
     /** Jumlah baris kartu stok bila klien tidak mengirim/mengirim batas tak wajar. */
     private static final int BATAS_KARTU_STOK_DEFAULT = 200;
+
+    /**
+     * Ukuran halaman saat ekspor menjelajah <b>seluruh</b> kartu stok.
+     *
+     * <p>Ekspor tidak boleh memakai batas klien ({@link #MAKS_KARTU_STOK}) karena
+     * berkas audit harus memuat semua mutasi, bukan 500 terbaru (issue #487).
+     */
+    private static final int UKURAN_HALAMAN_EKSPOR_KARTU_STOK = 500;
 
     /**
      * Jenis mutasi yang dihitung sebagai kerugian stok (PRD §9.5, #391):
@@ -261,11 +271,58 @@ public class LaporanStokService {
         }
         int limit = (batas <= 0 || batas > MAKS_KARTU_STOK) ? BATAS_KARTU_STOK_DEFAULT : batas;
         List<RiwayatStok> mutasi = mutasiStokRepo.kartuStok(sekolahId, menuId, PageRequest.of(0, limit));
-        int stokSekarang = stokCacheRepo.findByMenuId(menuId)
+        return susunKartuStok(sekolahId, menu, mutasi);
+    }
+
+    /**
+     * Kartu stok <b>lengkap</b> untuk ekspor Excel (issue #487).
+     *
+     * <p>Berbeda dari {@link #kartuStokItem(Long, Long, int)} yang dibatasi
+     * {@value #MAKS_KARTU_STOK} baris untuk respons JSON, method ini menjelajah
+     * semua halaman sampai habis agar berkas audit tidak kehilangan histori lama
+     * tanpa penanda. Pola yang sama dipakai ekspor stok, kerugian stok,
+     * pembatalan, dan riwayat transaksi.
+     *
+     * @param sekolahId tenant pemanggil
+     * @param menuId    menu yang dicetak
+     * @return kartu stok berisi seluruh mutasi (terbaru dulu)
+     * @throws NotFoundEntity bila menu tidak ada atau milik sekolah lain
+     */
+    @Transactional(readOnly = true)
+    public KartuStokItem kartuStokItemLengkap(Long sekolahId, Long menuId) {
+        Menu menu = menuRepo.findByIdAndSekolahId(menuId, sekolahId)
+                .orElseThrow(() -> new NotFoundEntity("Menu tidak ditemukan"));
+
+        List<RiwayatStok> mutasi = new ArrayList<>();
+        int halaman = 0;
+        List<RiwayatStok> batch;
+        do {
+            batch = mutasiStokRepo.kartuStok(sekolahId, menuId,
+                    PageRequest.of(halaman, UKURAN_HALAMAN_EKSPOR_KARTU_STOK));
+            mutasi.addAll(batch);
+            halaman++;
+        } while (batch.size() == UKURAN_HALAMAN_EKSPOR_KARTU_STOK);
+
+        return susunKartuStok(sekolahId, menu, mutasi);
+    }
+
+    /**
+     * Bentuk {@link KartuStokItem} dari menu + baris mutasi yang sudah dimuat.
+     *
+     * <p>Stok sekarang dibaca dari cache tenant-scoped, bukan dari baris terakhir
+     * ledger, agar tetap benar bila belum ada mutasi sama sekali.
+     *
+     * @param sekolahId tenant pemanggil (penjaga cache stok)
+     * @param menu      menu yang sudah diverifikasi milik tenant
+     * @param mutasi    baris mutasi (sudah terurut terbaru dulu)
+     * @return DTO kartu stok
+     */
+    private KartuStokItem susunKartuStok(Long sekolahId, Menu menu, List<RiwayatStok> mutasi) {
+        int stokSekarang = stokCacheRepo.findByMenuId(menu.getId())
                 .filter(s -> s.getSekolahId().equals(sekolahId))
                 .map(s -> s.getStok() == null ? 0 : s.getStok())
                 .orElse(0);
-        return new KartuStokItem(menuId, menu.getNama(),
+        return new KartuStokItem(menu.getId(), menu.getNama(),
                 menu.getSatuan() == null ? null : menu.getSatuan().name(),
                 stokSekarang,
                 mutasi.stream().map(KartuStokItem.BarisMutasi::dari).toList());
