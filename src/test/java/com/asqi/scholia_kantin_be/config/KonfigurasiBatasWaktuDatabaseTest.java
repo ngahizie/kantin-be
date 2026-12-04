@@ -54,6 +54,14 @@ class KonfigurasiBatasWaktuDatabaseTest {
     }
 
     @Test
+    @DisplayName("batas baris ekspor riwayat punya default eksplisit (issue #488)")
+    void batasBarisEksporAda() throws IOException {
+        String isi = bacaProperties();
+
+        assertThat(isi).contains("kantin.laporan.ekspor-baris-maks=${KANTIN_LAPORAN_EKSPOR_BARIS_MAKS:100000}");
+    }
+
+    @Test
     @DisplayName("schema Flyway dipatok agar role migrasi terpisah tidak salah schema")
     void schemaFlywayDipatok() throws IOException {
         String isi = bacaProperties();

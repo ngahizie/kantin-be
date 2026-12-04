@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -95,6 +96,11 @@ class LaporanExportServiceTest {
     @SuppressWarnings("unchecked")
     private ArgumentCaptor<List<Object>> tangkapTotal() {
         return ArgumentCaptor.forClass(List.class);
+    }
+
+    @SuppressWarnings("unchecked")
+    private ArgumentCaptor<Iterable<List<Object>>> tangkapBarisMengalir() {
+        return ArgumentCaptor.forClass(Iterable.class);
     }
 
     @Test
@@ -204,8 +210,8 @@ class LaporanExportServiceTest {
 
         var metadata = tangkapMetadata();
         var header = tangkapHeader();
-        var baris = tangkapBaris();
-        verify(excel).tulis(eq("Riwayat Transaksi"), eq("Riwayat Transaksi"),
+        var baris = tangkapBarisMengalir();
+        verify(excel).tulisMengalir(eq("Riwayat Transaksi"), eq("Riwayat Transaksi"),
                 anyString(), anyString(), metadata.capture(), header.capture(), baris.capture(),
                 org.mockito.ArgumentMatchers.nullable(List.class),
                 org.mockito.ArgumentMatchers.nullable(String.class));
@@ -213,11 +219,41 @@ class LaporanExportServiceTest {
         assertThat(header.getValue()).containsExactly("Waktu", "No. Transaksi", "NIS",
                 "Nama Siswa", "Kelas", "Jenis Mutasi", "Arah", "Nominal", "Saldo Setelah",
                 "Titik Kasir", "Petugas");
-        // 200 baris halaman 0 + 1 baris halaman 1: tidak terpotong di 500/200.
-        assertThat(baris.getValue()).hasSize(UkuranHalaman.UKURAN_MAKS + 1);
-        assertThat(baris.getValue().get(0)).containsExactly(
+        // #488: baris dikonsumsi malas saat penulis Excel memintanya; materialisasi
+        // di sini meniru satu lintasan penulisan. 200 baris halaman 0 + 1 halaman 1.
+        List<List<Object>> terkumpul = new ArrayList<>();
+        baris.getValue().forEach(terkumpul::add);
+        assertThat(terkumpul).hasSize(UkuranHalaman.UKURAN_MAKS + 1);
+        assertThat(terkumpul.get(0)).containsExactly(
                 "27-11-2026 08:00", "TRX-1", "1001", "Siswa 0", "7A", "Penjualan", "Debit (Keluar)",
                 15_000L, 35_000L, "Kasir 1", "Petugas 1");
+    }
+
+    @Test
+    @DisplayName("#488: baris melebihi batas ekspor → InvalidOperationException 400, bukan OOM")
+    void eksporRiwayatTransaksiMelebihiBatasBarisDitolak() {
+        masuk(AktorKantin.TU_SEKOLAH);
+        ReflectionTestUtils.setField(service, "eksporBarisMaks", 2);
+        when(siswa.riwayatKeseluruhan(eq(7L), isNull(), eq(HARI_INI_AWAL), eq(HARI_INI_AKHIR),
+                eq(PageRequest.of(0, UkuranHalaman.UKURAN_MAKS))))
+                .thenReturn(List.of(itemRiwayat("Siswa 1"), itemRiwayat("Siswa 2"),
+                        itemRiwayat("Siswa 3")));
+
+        service.ekspor(7L, JenisLaporan.RIWAYAT_TRANSAKSI, null, null, null);
+
+        var baris = tangkapBarisMengalir();
+        verify(excel).tulisMengalir(eq("Riwayat Transaksi"), eq("Riwayat Transaksi"),
+                anyString(), anyString(), tangkapMetadata().capture(), tangkapHeader().capture(),
+                baris.capture(),
+                org.mockito.ArgumentMatchers.nullable(List.class),
+                org.mockito.ArgumentMatchers.nullable(String.class));
+
+        // Penulis Excel baru tahu batas terlampaui saat meminta baris ke-3; exception
+        // merambat sebelum berkas dikembalikan (dispose di ExcelWriter tetap jalan).
+        assertThatThrownBy(() -> baris.getValue().forEach(b -> { }))
+                .isInstanceOf(InvalidOperationException.class)
+                .hasMessageContaining("melebihi 2 baris")
+                .hasMessageContaining("Persempit periode");
     }
 
     @Test
@@ -229,17 +265,20 @@ class LaporanExportServiceTest {
 
         service.ekspor(7L, JenisLaporan.RIWAYAT_TRANSAKSI, null, null, null);
 
+        var metadata = tangkapMetadata();
+        var baris = tangkapBarisMengalir();
+        verify(excel).tulisMengalir(eq("Riwayat Transaksi"), eq("Riwayat Transaksi"),
+                anyString(), anyString(), metadata.capture(), tangkapHeader().capture(),
+                baris.capture(),
+                org.mockito.ArgumentMatchers.nullable(List.class),
+                org.mockito.ArgumentMatchers.nullable(String.class));
+        // #488: query baru berjalan saat baris diminta penulis berkas (lazy).
+        assertThat(baris.getValue()).isEmpty();
+
         // Tanpa periode TIDAK boleh jatuh ke riwayatKeseluruhanTerbaru (full scan
         // seluruh riwayat tenant) — harus dibatasi ke hari ini (SEC-03, #388).
         verify(siswa).riwayatKeseluruhan(eq(7L), isNull(), eq(HARI_INI_AWAL), eq(HARI_INI_AKHIR),
                 eq(PageRequest.of(0, UkuranHalaman.UKURAN_MAKS)));
-
-        var metadata = tangkapMetadata();
-        verify(excel).tulis(eq("Riwayat Transaksi"), eq("Riwayat Transaksi"),
-                anyString(), anyString(), metadata.capture(), tangkapHeader().capture(),
-                tangkapBaris().capture(),
-                org.mockito.ArgumentMatchers.nullable(List.class),
-                org.mockito.ArgumentMatchers.nullable(String.class));
         assertThat(metadata.getValue()).containsExactly(
                 "Tanggal Cetak: 2026-11-27 10:15",
                 "Periode Laporan: 27-11-2026");

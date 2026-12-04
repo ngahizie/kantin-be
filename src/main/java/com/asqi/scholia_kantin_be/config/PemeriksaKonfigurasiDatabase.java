@@ -97,8 +97,16 @@ public class PemeriksaKonfigurasiDatabase {
                             + " tidak valid (minimal 1). Periksa KANTIN_LAPORAN_EKSPOR_KONKUREN_MAKS (issue #452).");
         }
 
+        Integer barisEkspor = environment.getProperty(
+                "kantin.laporan.ekspor-baris-maks", Integer.class);
+        if (barisEkspor != null && barisEkspor < 1) {
+            throw new IllegalStateException(
+                    "kantin.laporan.ekspor-baris-maks=" + barisEkspor
+                            + " tidak valid (minimal 1). Periksa KANTIN_LAPORAN_EKSPOR_BARIS_MAKS (issue #488).");
+        }
+
         log.info("Konfigurasi database terverifikasi: tidak ada variabel kosong, "
-                + "connection-timeout={} ms, ekspor-konkuren-maks={} (issue #452).",
-                connectionTimeout, konkurenEkspor);
+                + "connection-timeout={} ms, ekspor-konkuren-maks={}, ekspor-baris-maks={} (issue #452, #488).",
+                connectionTimeout, konkurenEkspor, barisEkspor);
     }
 }

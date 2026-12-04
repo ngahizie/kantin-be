@@ -337,4 +337,34 @@ class LaporanSiswaServiceIT extends LaporanITSupport {
         assertThat(r.riwayat()).hasSize(1);
         assertThat(r.riwayat().get(0).nominal()).isEqualTo(20_000L);
     }
+
+    @Test
+    @DisplayName("#488: ekspor RIWAYAT_TRANSAKSI streaming — 250 baris (>1 halaman) utuh")
+    void eksporRiwayatTransaksiLebihDariSatuHalaman() throws Exception {
+        // 250 mutasi > UKURAN_MAKS (200): ekspor wajib membaca halaman kedua.
+        // Ditulis langsung karena ledger append-only dan agar tidak 250 transaksi.
+        jdbc.update("INSERT INTO mutasi_saldo (id, sekolah_id, arah, jenis, nominal, "
+                + "saldo_setelah, waktu, created_at, siswa_id, idempotency_key) "
+                + "SELECT 700000 + g, ?, 'KREDIT', 'TOPUP_TUNAI', 1000, g * 1000, now(), now(), ?, "
+                + "'ekspor-488-' || g FROM generate_series(1, 250) g", SEKOLAH, SISWA);
+
+        LaporanExportService.HasilEkspor hasil = exportService.ekspor(
+                SEKOLAH, JenisLaporan.RIWAYAT_TRANSAKSI, null, null, null);
+
+        assertThat(hasil.namaBerkas()).endsWith(".xlsx");
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                new java.io.ByteArrayInputStream(hasil.isi()))) {
+            var sheet = workbook.getSheetAt(0);
+            long jumlahData = 0;
+            for (var row : sheet) {
+                var sel = row.getCell(1); // kolom Waktu
+                if (sel != null
+                        && sel.getCellType() == org.apache.poi.ss.usermodel.CellType.STRING
+                        && sel.getStringCellValue().matches("\\d{2}-\\d{2}-\\d{4} .+")) {
+                    jumlahData++;
+                }
+            }
+            assertThat(jumlahData).isEqualTo(250);
+        }
+    }
 }
