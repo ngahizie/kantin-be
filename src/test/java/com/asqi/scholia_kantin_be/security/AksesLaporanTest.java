@@ -225,4 +225,16 @@ class AksesLaporanTest {
                     .isInstanceOf(UnsupportedOperationException.class);
         }
     }
+
+    @Test
+    @DisplayName("#494: KOREKSI_SALDO hanya bendahara & kepsek — cermin GET /api/saldo/koreksi")
+    void koreksiSaldoHanyaBendaharaDanKepsek() {
+        assertThat(AksesLaporan.peran(JenisLaporan.KOREKSI_SALDO))
+                .containsExactlyInAnyOrder(AktorKantin.TU_SEKOLAH, AktorKantin.KEPSEK);
+        assertThat(AksesLaporan.boleh(JenisLaporan.KOREKSI_SALDO, AktorKantin.TU_SEKOLAH)).isTrue();
+        assertThat(AksesLaporan.boleh(JenisLaporan.KOREKSI_SALDO, AktorKantin.KEPSEK)).isTrue();
+        assertThat(AksesLaporan.boleh(JenisLaporan.KOREKSI_SALDO, AktorKantin.ADMIN_SEKOLAH)).isFalse();
+        assertThat(AksesLaporan.boleh(JenisLaporan.KOREKSI_SALDO, AktorKantin.PENGELOLA_KANTIN)).isFalse();
+        assertThat(AksesLaporan.boleh(JenisLaporan.KOREKSI_SALDO, AktorKantin.PETUGAS_KANTIN)).isFalse();
+    }
 }

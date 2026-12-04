@@ -1,6 +1,7 @@
 package com.asqi.scholia_kantin_be.service.laporan;
 
 import com.asqi.scholia_kantin_be.component.exception.InvalidOperationException;
+import com.asqi.scholia_kantin_be.service.saldo.SaldoOperasiService;
 import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisBarangMasuk;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisKerugianStok;
@@ -95,6 +96,8 @@ class LaporanExportKetahananTest {
     private final LaporanSiswaService siswa = mock(LaporanSiswaService.class);
     private final LaporanSetoranService setoran = mock(LaporanSetoranService.class);
     private final JamKantin jam = mock(JamKantin.class);
+    /** #494: ekspor KOREKSI_SALDO butuh sumber data koreksi. */
+    private final SaldoOperasiService saldoOperasi = mock(SaldoOperasiService.class);
 
     /** Writer nyata: berkas harus benar-benar terbentuk, bukan sekadar dipanggil. */
     private final ExcelWriter excel = new ExcelWriter();
@@ -105,6 +108,12 @@ class LaporanExportKetahananTest {
     void siap() {
         service = new LaporanExportService(penjualan, saldo, stok, pembatalan, siswa,
                 setoran, excel, jam, null);
+        service.setSaldoOperasi(saldoOperasi);
+        when(saldoOperasi.daftarKoreksi(any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(com.asqi.scholia_kantin_be.dto.umum.HalamanResponse
+                        .<com.asqi.scholia_kantin_be.dto.saldo.MutasiKoreksiItem>builder()
+                        .items(java.util.List.of()).total(0).halaman(0).ukuran(200)
+                        .totalHalaman(0).build());
         when(jam.hariIni()).thenReturn(LocalDate.of(2026, 11, 27));
         when(jam.zona()).thenReturn(ZoneId.of("Asia/Jakarta"));
         when(jam.sekarang()).thenReturn(WAKTU);
