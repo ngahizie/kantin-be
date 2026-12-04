@@ -459,27 +459,45 @@ public class LaporanExportService {
         return berkas(sekolahId, "Barang Masuk", label, header, baris);
     }
 
+    /**
+     * Ekspor kartu stok satu menu (issue #487).
+     *
+     * <p>Dulu method ini memanggil {@code kartuStokItem(..., 500)} sehingga berkas
+     * audit hanya memuat 500 mutasi terbaru tanpa penanda apa pun. Sekarang ia
+     * memakai {@link LaporanStokService#kartuStokItemLengkap(Long, Long)} yang
+     * menjelajah semua halaman — pola yang sama dengan ekspor stok &
+     * pembatalan.
+     *
+     * <p>{@code menuId} wajib: tanpa itu dulu dihasilkan berkas berisi header saja
+     * dengan HTTP 200, sehingga klien tak tahu permintaannya salah.
+     *
+     * @param sekolahId tenant pemanggil
+     * @param menuId    menu yang dicetak; {@code null} → 400
+     * @param label     label periode untuk kop
+     * @return berkas .xlsx
+     * @throws InvalidOperationException bila {@code menuId} kosong
+     * @throws com.asqi.scholia_kantin_be.component.exception.NotFoundEntity bila
+     *         menu tidak ada atau bukan milik sekolah pemanggil
+     */
     private HasilEkspor eksporKartuStok(Long sekolahId, Long menuId, String label) {
+        if (menuId == null) {
+            throw new InvalidOperationException(
+                    "Ekspor laporan KARTU_STOK membutuhkan parameter menuId (PRD §9.5)");
+        }
+        KartuStokItem kartu = stok.kartuStokItemLengkap(sekolahId, menuId);
         List<String> header = List.of("Waktu", "Jenis", "Arah", "Qty", "Stok Setelah",
                 "Modal Satuan", "Harga Beli/Unit", "Referensi", "Alasan", "Aktor");
         List<List<Object>> baris = new ArrayList<>();
-        String judul = "Kartu Stok";
-        if (menuId != null) {
-            KartuStokItem kartu = stok.kartuStokItem(sekolahId, menuId, 500);
-            if (kartu != null) {
-                judul = "Kartu Stok - " + kartu.namaMenu();
-                for (KartuStokItem.BarisMutasi m : kartu.mutasi()) {
-                    baris.add(List.of(
-                            m.waktu() == null ? "" : FMT.format(m.waktu()),
-                            LabelLaporan.dari(m.jenis()),
-                            LabelLaporan.dari(m.arah()),
-                            m.qty(), m.stokSetelah(), nvl(m.hppSnapshot()),
-                            nvl(m.hargaBeliSatuan()), nvl(m.referensiId()),
-                            nvl(m.alasan()), nvl(m.aktorNama())));
-                }
-            }
+        for (KartuStokItem.BarisMutasi m : kartu.mutasi()) {
+            baris.add(List.of(
+                    m.waktu() == null ? "" : FMT.format(m.waktu()),
+                    LabelLaporan.dari(m.jenis()),
+                    LabelLaporan.dari(m.arah()),
+                    m.qty(), m.stokSetelah(), nvl(m.hppSnapshot()),
+                    nvl(m.hargaBeliSatuan()), nvl(m.referensiId()),
+                    nvl(m.alasan()), nvl(m.aktorNama())));
         }
-        return berkas(sekolahId, judul, label, header, baris);
+        return berkas(sekolahId, "Kartu Stok - " + kartu.namaMenu(), label, header, baris);
     }
 
     private HasilEkspor eksporPembatalan(Long sekolahId, LocalDate tgl, OffsetDateTime dari,
