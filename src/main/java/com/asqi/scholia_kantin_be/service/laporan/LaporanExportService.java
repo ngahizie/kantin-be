@@ -16,6 +16,7 @@ import com.asqi.scholia_kantin_be.dto.laporan.RingkasanRekonsiliasi;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanSaldoMengendap;
 import com.asqi.scholia_kantin_be.component.exception.InvalidOperationException;
 import com.asqi.scholia_kantin_be.component.logging.AuditLogger;
+import com.asqi.scholia_kantin_be.component.metrics.MetrikDatabaseSibuk;
 import com.asqi.scholia_kantin_be.enums.AktorKantin;
 import com.asqi.scholia_kantin_be.security.IdentitasKantin;
 import com.asqi.scholia_kantin_be.security.TenantContext;
@@ -235,6 +236,14 @@ public class LaporanExportService {
      * Ekspor laporan (bentuk lengkap). {@code menuId} untuk {@link JenisLaporan#KARTU_STOK};
      * {@code subjekTipe}/{@code siswaId} wajib untuk {@link JenisLaporan#PER_SISWA}
      * (divalidasi di sini → 400 bila kosong).
+     *
+     * <p><b>Ketahanan (issue #484):</b> seluruh pipeline dibungkus satu
+     * {@code try/catch} yang mencatat konteks permintaan (sekolah, jenis,
+     * periode) sebelum exception diteruskan. Dulu kegagalan di tengah pipeline
+     * hanya muncul sebagai 500 tanpa jejak yang bisa ditelusuri. Exception tetap
+     * diteruskan apa adanya supaya {@code GlobalExceptionHandler} memetakan
+     * timeout/kunci DB → 503 dan kesalahan lain → 500; pipeline ini tidak
+     * menelannya.
      */
     @Transactional
     public HasilEkspor ekspor(Long sekolahId, JenisLaporan jenis, LocalDate tanggal,
@@ -254,9 +263,10 @@ public class LaporanExportService {
             throw new ServerBusyException(
                     "Terlalu banyak ekspor laporan berjalan bersamaan. Silakan ulangi beberapa saat lagi.");
         }
+        String label = null;
         try {
             pasangBatasWaktuEkspor();
-            String label = labelPeriode(tanggal, dari, sampai);
+            label = labelPeriode(tanggal, dari, sampai);
             HasilEkspor hasil = switch (jenis) {
                 case PENJUALAN -> eksporPenjualan(sekolahId, tanggal, dari, sampai, label);
                 case PENJUALAN_ITEM -> eksporBarisPenjualan(sekolahId, tanggal, dari, sampai, label,
@@ -283,11 +293,40 @@ public class LaporanExportService {
                 case PER_SISWA -> eksporPerSiswa(sekolahId, siswaId, tanggal, dari, sampai, label);
                 case RIWAYAT_TRANSAKSI -> eksporRiwayatTransaksi(sekolahId, tanggal, dari, sampai);
             };
-        catatAuditEkspor(sekolahId, jenis, label, hasil.namaBerkas());
+            catatAuditEkspor(sekolahId, jenis, label, hasil.namaBerkas());
             return hasil;
+        } catch (ServerBusyException | InvalidOperationException e) {
+            // Sudah membawa pesan ramah + status sendiri (503/400): jangan dicatat
+            // sebagai kegagalan tak terduga.
+            log.warn("[EKSPOR_LAPORAN_DITOLAK] sekolahId={} jenis={} periode={} alasan={}",
+                    sekolahId, jenis, label, e.getMessage());
+            throw e;
+        } catch (RuntimeException e) {
+            catatKegagalanEkspor(sekolahId, jenis, label, e);
+            throw e;
         } finally {
             izin.release();
         }
+    }
+
+    /**
+     * Catat kegagalan ekspor dengan konteks yang cukup untuk menelusuri laporan
+     * lapangan (issue #484) — dulu tidak ada log yang menyebut jenis/periode,
+     * sehingga stack trace 500 sulit dicocokkan dengan permintaan pengguna.
+     *
+     * <p>Kondisi "coba lagi nanti" (timeout/kunci/koneksi) dicatat {@code WARN}
+     * karena bukan bug; sisanya {@code ERROR} beserta stack trace lengkap.
+     */
+    private void catatKegagalanEkspor(Long sekolahId, JenisLaporan jenis, String periode,
+                                      RuntimeException e) {
+        if (MetrikDatabaseSibuk.apakahSibuk(e)) {
+            log.warn("[EKSPOR_LAPORAN_SIBUK] sekolahId={} jenis={} periode={} penyebab={} sqlState={}",
+                    sekolahId, jenis, periode, e.getClass().getSimpleName(),
+                    MetrikDatabaseSibuk.sqlState(e));
+            return;
+        }
+        log.error("[EKSPOR_LAPORAN_GAGAL] sekolahId={} jenis={} periode={} penyebab={}",
+                sekolahId, jenis, periode, e.getClass().getName(), e);
     }
 
     /**
@@ -324,23 +363,24 @@ public class LaporanExportService {
 
     private HasilEkspor eksporPenjualan(Long sekolahId, LocalDate tgl, OffsetDateTime dari,
                                         OffsetDateTime sampai, String label) {
-        RingkasanPenjualan r = penjualan.ringkasanPenjualan(sekolahId, tgl, dari, sampai);
+        RingkasanPenjualan r = wajib(penjualan.ringkasanPenjualan(sekolahId, tgl, dari, sampai),
+                "ringkasan penjualan");
         if (!bolehLihatLaba()) {
             r = LaporanMasking.tanpaLaba(r);
         }
         List<String> header = List.of("Metrik", "Nilai");
-        // Arrays.asList (bukan List.of) karena modal/laba/margin bisa null saat
-        // peran tidak berhak melihatnya (SEC-02) — List.of menolak null.
+        // baris(...) (bukan List.of) karena modal/laba/margin bisa null saat
+        // peran tidak berhak melihatnya (SEC-02) — List.of menolak null (#484).
         List<List<Object>> baris = List.of(
-                List.of("Jumlah transaksi sukses", r.jumlahTransaksi()),
-                List.of("Total Penjualan (Sebelum Batal/Refund)", r.penjualanBruto()),
-                List.of("Jumlah transaksi refund", r.jumlahRefund()),
-                List.of("Nilai refund", r.nilaiRefund()),
-                List.of("Total Penjualan Akhir", r.penjualanBersih()),
-                Arrays.asList("Total modal", r.totalModal()),
-                Arrays.asList("Keuntungan", r.laba()),
-                Arrays.asList("Persen Untung (%)", r.marginPersen()));
-        List<Object> barisTotal = Arrays.asList("Total Penjualan Akhir", r.penjualanBersih());
+                baris("Jumlah transaksi sukses", r.jumlahTransaksi()),
+                baris("Total Penjualan (Sebelum Batal/Refund)", r.penjualanBruto()),
+                baris("Jumlah transaksi refund", r.jumlahRefund()),
+                baris("Nilai refund", r.nilaiRefund()),
+                baris("Total Penjualan Akhir", r.penjualanBersih()),
+                baris("Total modal", r.totalModal()),
+                baris("Keuntungan", r.laba()),
+                baris("Persen Untung (%)", r.marginPersen()));
+        List<Object> barisTotal = baris("Total Penjualan Akhir", r.penjualanBersih());
         String catatanKaki = "Angka keuntungan hanya ditampilkan untuk peran yang berhak.";
         return berkas(sekolahId, "Penjualan & Keuntungan", label, header, baris,
                 barisTotal, catatanKaki);
@@ -354,40 +394,42 @@ public class LaporanExportService {
         }
         List<String> header = List.of("ID", kolomNama, "Qty", "Harga Satuan", "Total", "Harga Modal", "Persen Untung (%)");
         List<List<Object>> baris = new ArrayList<>();
-        for (BarisPenjualan b : data) {
-            baris.add(Arrays.asList(nvl(b.kunciId()), nvl(b.nama()), b.qty(),
+        for (BarisPenjualan b : daftarAman(data)) {
+            baris.add(baris(nvl(b.kunciId()), nvl(b.nama()), b.qty(),
                     nvl(b.hargaSatuan()), b.total(), b.modal(), b.marginPersen()));
         }
         return berkas(sekolahId, judul, label, header, baris);
     }
 
     private HasilEkspor eksporSaldoMengendap(Long sekolahId, String label) {
-        RingkasanSaldoMengendap r = saldo.saldoMengendap(sekolahId);
+        RingkasanSaldoMengendap r = wajib(saldo.saldoMengendap(sekolahId),
+                "saldo mengendap");
         List<String> header = List.of("Kategori", "Jumlah Subjek", "Saldo");
         List<List<Object>> baris = List.of(
-                List.of("Saldo Siswa", r.jumlahSiswa(), r.saldoSiswa()),
-                List.of("Total Saldo Siswa (Titipan)", "", r.total()));
+                baris("Saldo Siswa", r.jumlahSiswa(), r.saldoSiswa()),
+                baris("Total Saldo Siswa (Titipan)", "", r.total()));
         return berkas(sekolahId, "Total Saldo Siswa", label, header, baris);
     }
 
     private HasilEkspor eksporRekonsiliasi(Long sekolahId, LocalDate tgl, OffsetDateTime dari,
                                            OffsetDateTime sampai, String label) {
-        RingkasanRekonsiliasi r = saldo.rekonsiliasi(sekolahId, tgl, dari, sampai);
+        RingkasanRekonsiliasi r = wajib(saldo.rekonsiliasi(sekolahId, tgl, dari, sampai),
+                "rekonsiliasi saldo");
         List<String> header = List.of("Pos", "Nilai");
         List<List<Object>> baris = List.of(
-                List.of("Top-up online", r.topupOnline()),
-                List.of("Top-up tunai", r.topupTunai()),
-                List.of("Penjualan", r.penjualan()),
-                List.of("Pembatalan / Refund Penjualan", r.voidPenjualan()),
-                List.of("Koreksi masuk", r.koreksiMasuk()),
-                List.of("Koreksi keluar", r.koreksiKeluar()),
-                List.of("Refund", r.refund()),
-                List.of("Transfer (net)", r.transfer()),
-                List.of("Total saldo siswa (titipan)", r.saldoMengendap()),
-                List.of("Total penambahan saldo (semua waktu)", r.totalKreditSemua()),
-                List.of("Total pengurangan saldo (semua waktu)", r.totalDebitSemua()),
-                List.of("Selisih", r.selisih()),
-                List.of("Status Kecocokan", LabelLaporan.cocok(r.seimbang())));
+                baris("Top-up online", r.topupOnline()),
+                baris("Top-up tunai", r.topupTunai()),
+                baris("Penjualan", r.penjualan()),
+                baris("Pembatalan / Refund Penjualan", r.voidPenjualan()),
+                baris("Koreksi masuk", r.koreksiMasuk()),
+                baris("Koreksi keluar", r.koreksiKeluar()),
+                baris("Refund", r.refund()),
+                baris("Transfer (net)", r.transfer()),
+                baris("Total saldo siswa (titipan)", r.saldoMengendap()),
+                baris("Total penambahan saldo (semua waktu)", r.totalKreditSemua()),
+                baris("Total pengurangan saldo (semua waktu)", r.totalDebitSemua()),
+                baris("Selisih", r.selisih()),
+                baris("Status Kecocokan", LabelLaporan.cocok(r.seimbang())));
         return berkas(sekolahId, "Cek Selisih Uang", label, header, baris);
     }
 
@@ -399,14 +441,14 @@ public class LaporanExportService {
         Page<BarisStok> halaman;
         do {
             halaman = stok.laporanStok(sekolahId, false, nomorHalaman, UkuranHalaman.UKURAN_MAKS);
-            data.addAll(halaman.getContent());
+            data.addAll(daftarAman(halaman == null ? null : halaman.getContent()));
             nomorHalaman++;
-        } while (halaman.hasNext());
+        } while (halaman != null && halaman.hasNext());
         List<String> header = List.of("Menu ID", "Nama", "Stok", "Stok Min", "Harga Modal",
                 "Total Nilai Stok", "Menipis");
         List<List<Object>> baris = new ArrayList<>();
         for (BarisStok b : data) {
-            baris.add(List.of(nvl(b.menuId()), nvl(b.nama()), b.stok(), b.stokMinimum(),
+            baris.add(baris(nvl(b.menuId()), nvl(b.nama()), b.stok(), b.stokMinimum(),
                     b.hpp(), b.nilaiPersediaan(), LabelLaporan.yaTidak(b.menipis())));
         }
         return berkas(sekolahId, "Laporan Stok", label, header, baris);
@@ -422,14 +464,14 @@ public class LaporanExportService {
         do {
             halaman = stok.kerugianStok(sekolahId, tgl, dari, sampai, nomorHalaman,
                     UkuranHalaman.UKURAN_MAKS);
-            data.addAll(halaman.getContent());
+            data.addAll(daftarAman(halaman == null ? null : halaman.getContent()));
             nomorHalaman++;
-        } while (halaman.hasNext());
+        } while (halaman != null && halaman.hasNext());
         List<String> header = List.of("Waktu", "No. Berita Acara", "Nama Menu", "Kategori", "Jenis",
                 "Qty", "Modal Satuan", "Total Nilai", "Alasan", "Petugas");
         List<List<Object>> baris = new ArrayList<>();
         for (BarisKerugianStok b : data) {
-            baris.add(List.of(
+            baris.add(baris(
                     b.waktu() == null ? "" : FMT.format(b.waktu()),
                     nvl(b.beritaAcaraId()),
                     nvl(b.namaMenu()),
@@ -446,12 +488,12 @@ public class LaporanExportService {
 
     private HasilEkspor eksporBarangMasuk(Long sekolahId, LocalDate tgl, OffsetDateTime dari,
                                           OffsetDateTime sampai, String label) {
-        List<BarisBarangMasuk> data = stok.barangMasuk(sekolahId, tgl, dari, sampai);
+        List<BarisBarangMasuk> data = daftarAman(stok.barangMasuk(sekolahId, tgl, dari, sampai));
         List<String> header = List.of("Waktu", "Menu ID", "Qty", "Harga Beli/Unit",
                 "Referensi", "Alasan");
         List<List<Object>> baris = new ArrayList<>();
         for (BarisBarangMasuk m : data) {
-            baris.add(List.of(
+            baris.add(baris(
                     m.waktu() == null ? "" : FMT.format(m.waktu()),
                     nvl(m.menuId()), m.qty(), nvl(m.hargaBeliSatuan()),
                     nvl(m.referensiId()), nvl(m.alasan())));
@@ -488,8 +530,9 @@ public class LaporanExportService {
         List<String> header = List.of("Waktu", "Jenis", "Arah", "Qty", "Stok Setelah",
                 "Modal Satuan", "Harga Beli/Unit", "Referensi", "Alasan", "Aktor");
         List<List<Object>> baris = new ArrayList<>();
-        for (KartuStokItem.BarisMutasi m : kartu.mutasi()) {
-            baris.add(List.of(
+        String judul = "Kartu Stok - " + nvl(kartu.namaMenu());
+        for (KartuStokItem.BarisMutasi m : daftarAman(kartu.mutasi())) {
+            baris.add(baris(
                     m.waktu() == null ? "" : FMT.format(m.waktu()),
                     LabelLaporan.dari(m.jenis()),
                     LabelLaporan.dari(m.arah()),
@@ -497,7 +540,7 @@ public class LaporanExportService {
                     nvl(m.hargaBeliSatuan()), nvl(m.referensiId()),
                     nvl(m.alasan()), nvl(m.aktorNama())));
         }
-        return berkas(sekolahId, "Kartu Stok - " + kartu.namaMenu(), label, header, baris);
+        return berkas(sekolahId, judul, label, header, baris);
     }
 
     private HasilEkspor eksporPembatalan(Long sekolahId, LocalDate tgl, OffsetDateTime dari,
@@ -511,14 +554,18 @@ public class LaporanExportService {
         do {
             halaman = pembatalan.pembatalanKasir(sekolahId, tgl, dari, sampai,
                     PageRequest.of(nomorHalaman, LaporanPembatalanService.MAKS_BARIS));
-            data.addAll(halaman);
+            List<BarisPembatalanKasir> isiHalaman = daftarAman(halaman);
+            data.addAll(isiHalaman);
             nomorHalaman++;
-        } while (halaman.size() == LaporanPembatalanService.MAKS_BARIS);
+            if (isiHalaman.size() < LaporanPembatalanService.MAKS_BARIS) {
+                break;
+            }
+        } while (true);
         List<String> header = List.of("Transaksi ID", "Subjek", "Subjek ID", "Total",
                 "Alasan Batal/Refund", "Void Oleh", "Void At", "Petugas", "Titik Kasir", "Waktu");
         List<List<Object>> baris = new ArrayList<>();
         for (BarisPembatalanKasir b : data) {
-            baris.add(List.of(
+            baris.add(baris(
                     nvl(b.getTransaksiId()),
                     LabelLaporan.dari(b.getSubjekTipe()),
                     nvl(b.getSiswaId()), b.getTotal(), nvl(b.getAlasanVoid()),
@@ -538,8 +585,8 @@ public class LaporanExportService {
         }
         List<String> header = List.of("ID", kolomNama, "Jumlah Transaksi", "Nilai", "Harga Modal", "Keuntungan");
         List<List<Object>> baris = new ArrayList<>();
-        for (BarisPenjualanDimensi b : data) {
-            baris.add(Arrays.asList(nvl(b.kunciId()), nvl(b.nama()), b.jumlahTransaksi(),
+        for (BarisPenjualanDimensi b : daftarAman(data)) {
+            baris.add(baris(nvl(b.kunciId()), nvl(b.nama()), b.jumlahTransaksi(),
                     b.nilai(), b.hpp(), b.labaKotor()));
         }
         return berkas(sekolahId, judul, label, header, baris);
@@ -552,12 +599,13 @@ public class LaporanExportService {
      */
     private HasilEkspor eksporPenjualanKasir(Long sekolahId, LocalDate tgl, OffsetDateTime dari,
                                              OffsetDateTime sampai, String label) {
-        List<BarisPenjualanKasir> data = penjualan.penjualanPerKasir(sekolahId, tgl, dari, sampai);
+        List<BarisPenjualanKasir> data =
+                daftarAman(penjualan.penjualanPerKasir(sekolahId, tgl, dari, sampai));
         List<String> header = List.of("ID Titik", "Titik Kasir", "ID Petugas", "Petugas",
                 "Jumlah Transaksi", "Total Penjualan (Sebelum Refund)", "Nilai Refund", "Total Penjualan Akhir");
         List<List<Object>> baris = new ArrayList<>();
         for (BarisPenjualanKasir b : data) {
-            baris.add(List.of(nvl(b.titikKasirId()), nvl(b.namaTitikKasir()),
+            baris.add(baris(nvl(b.titikKasirId()), nvl(b.namaTitikKasir()),
                     nvl(b.petugasId()), nvl(b.petugas()), b.jumlahTransaksi(),
                     b.penjualanBruto(), b.nilaiVoid(), b.penjualanBersih()));
         }
@@ -570,12 +618,12 @@ public class LaporanExportService {
      * kurang setor). Rekap sama dengan endpoint {@code GET /api/laporan/setoran-tu}.
      */
     private HasilEkspor eksporSetoran(Long sekolahId, LocalDate tgl, String label) {
-        List<RekapSetoranItem> data = setoran.laporanSetoran(sekolahId, tgl);
+        List<RekapSetoranItem> data = daftarAman(setoran.laporanSetoran(sekolahId, tgl));
         List<String> header = List.of("Tanggal", "Petugas ID", "Total Top-up Tunai",
                 "Jumlah Disetor", "Selisih", "Berita Acara");
         List<List<Object>> baris = new ArrayList<>();
         for (RekapSetoranItem b : data) {
-            baris.add(List.of(
+            baris.add(baris(
                     b.getTanggal() == null ? "" : b.getTanggal().toString(),
                     nvl(b.getPetugasId()), b.getTotalTopup(), b.getJumlahDisetor(),
                     b.getSelisih(), nvl(b.getReferensiId())));
@@ -603,24 +651,32 @@ public class LaporanExportService {
         }
         SubjekTipe tipe = SubjekTipe.SISWA;
         LaporanPerSiswa r = siswa.laporanPerSiswa(sekolahId, siswaId, tgl, dari, sampai);
+        if (r == null) {
+            // #484: dulu NPE di r.saldo() → 500 tanpa pesan yang bisa ditindaklanjuti.
+            throw new InvalidOperationException(
+                    "Data laporan siswa #" + siswaId + " tidak tersedia untuk periode ini");
+        }
 
         // HPP adalah data "Laba kotor" (PRD §9.5): Admin Sekolah tidak berhak.
         // Kolom/barisnya dihilangkan, bukan diisi 0 yang bisa dibaca sebagai modal nol.
         boolean lihatHpp = bolehLihatLaba();
+        LaporanPerSiswa.Ringkasan ringkasanSiswa = r.ringkasan();
         List<List<Object>> ringkasan = new ArrayList<>();
-        ringkasan.add(List.of("Subjek", LabelLaporan.dari(tipe) + " #" + siswaId));
-        ringkasan.add(List.of("Saldo saat ini", r.saldo()));
-        ringkasan.add(List.of("Jumlah transaksi sukses", r.ringkasan().jumlahTransaksiSukses()));
-        ringkasan.add(List.of("Nilai belanja sukses", r.ringkasan().nilaiBelanjaSukses()));
-        ringkasan.add(List.of("Jumlah transaksi batal/refund", r.ringkasan().jumlahTransaksiVoid()));
-        ringkasan.add(List.of("Nilai refund", r.ringkasan().nilaiVoid()));
-        ringkasan.add(List.of("Total top-up tunai", r.ringkasan().totalTopup()));
-        if (lihatHpp) {
-            ringkasan.add(List.of("Total Harga Modal", nvl(r.ringkasan().totalHpp())));
+        ringkasan.add(baris("Subjek", LabelLaporan.dari(tipe) + " #" + siswaId));
+        ringkasan.add(baris("Saldo saat ini", r.saldo()));
+        if (ringkasanSiswa != null) {
+            ringkasan.add(baris("Jumlah transaksi sukses", ringkasanSiswa.jumlahTransaksiSukses()));
+            ringkasan.add(baris("Nilai belanja sukses", ringkasanSiswa.nilaiBelanjaSukses()));
+            ringkasan.add(baris("Jumlah transaksi batal/refund", ringkasanSiswa.jumlahTransaksiVoid()));
+            ringkasan.add(baris("Nilai refund", ringkasanSiswa.nilaiVoid()));
+            ringkasan.add(baris("Total top-up tunai", ringkasanSiswa.totalTopup()));
+            if (lihatHpp) {
+                ringkasan.add(baris("Total Harga Modal", nvl(ringkasanSiswa.totalHpp())));
+            }
         }
 
         List<List<Object>> transaksi = new ArrayList<>();
-        for (LaporanPerSiswa.BarisTransaksi t : r.transaksi()) {
+        for (LaporanPerSiswa.BarisTransaksi t : daftarAman(r.transaksi())) {
             List<Object> baris = new ArrayList<>();
             baris.add(nvl(t.id()));
             baris.add(LabelLaporan.dari(t.status()));
@@ -636,8 +692,8 @@ public class LaporanExportService {
         }
 
         List<List<Object>> mutasi = new ArrayList<>();
-        for (LaporanPerSiswa.BarisMutasi m : r.mutasiSaldo()) {
-            mutasi.add(List.of(
+        for (LaporanPerSiswa.BarisMutasi m : daftarAman(r.mutasiSaldo())) {
+            mutasi.add(baris(
                     nvl(m.id()),
                     LabelLaporan.dari(m.jenis()),
                     LabelLaporan.arahMutasi(m.arah()), m.nominal(), m.saldoSetelah(),
@@ -692,16 +748,20 @@ public class LaporanExportService {
         do {
             halaman = siswa.riwayatKeseluruhan(sekolahId, null, rentang[0], rentang[1],
                     PageRequest.of(nomorHalaman, UkuranHalaman.UKURAN_MAKS));
-            data.addAll(halaman);
+            List<LaporanRiwayatKeseluruhanItem> isiHalaman = daftarAman(halaman);
+            data.addAll(isiHalaman);
             nomorHalaman++;
-        } while (halaman.size() == UkuranHalaman.UKURAN_MAKS);
+            if (isiHalaman.size() < UkuranHalaman.UKURAN_MAKS) {
+                break;
+            }
+        } while (true);
 
         List<String> header = List.of("Waktu", "No. Transaksi", "NIS", "Nama Siswa", "Kelas",
                 "Jenis Mutasi", "Arah", "Nominal", "Saldo Setelah", "Titik Kasir", "Petugas");
         List<List<Object>> baris = new ArrayList<>();
         for (LaporanRiwayatKeseluruhanItem b : data) {
-            // Arrays.asList (bukan List.of) karena sebagian nilai boleh null.
-            baris.add(Arrays.asList(
+            // baris(...) (bukan List.of) karena sebagian nilai boleh null (#484).
+            baris.add(baris(
                     b.waktu() == null ? "" : FMT.format(b.waktu()),
                     nvl(b.referensiId()),
                     nvl(b.siswaNis()),
@@ -775,5 +835,41 @@ public class LaporanExportService {
 
     private static Object nvl(Object v) {
         return v == null ? "" : v;
+    }
+
+    /**
+     * Satu baris Excel yang <b>toleran null</b> (issue #484).
+     *
+     * <p>{@code List.of(...)} menolak elemen null, sehingga satu field boxed yang
+     * null — mis. {@code hargaSatuan} pada laporan per kategori, {@code totalHpp}
+     * yang disamarkan untuk Admin Sekolah, atau {@code voidAt} transaksi yang
+     * dibatalkan manual — melempar NPE di tengah pipeline dan berakhir sebagai
+     * HTTP 500. {@code Arrays.asList} menerima null; {@link ExcelWriter} sudah
+     * menulis sel kosong untuk nilai null.
+     */
+    private static List<Object> baris(Object... nilai) {
+        return Arrays.asList(nilai);
+    }
+
+    /**
+     * Service domain boleh mengembalikan {@code null} untuk "tidak ada data"
+     * (mis. repositori mengembalikan null saat tidak ada baris). Pipeline ekspor
+     * memperlakukannya sebagai daftar kosong — bukan NPE → 500 (issue #484).
+     */
+    private static <T> List<T> daftarAman(List<T> data) {
+        return data == null ? List.of() : data;
+    }
+
+    /**
+     * Pastikan agregat yang dipakai pembangun baris tidak null; bila null,
+     * tolak dengan pesan ramah (400) alih-alih NPE → 500 (issue #484).
+     */
+    private static <T> T wajib(T nilai, String apa) {
+        if (nilai == null) {
+            throw new InvalidOperationException(
+                    "Data laporan " + apa + " tidak tersedia untuk periode ini. "
+                            + "Coba pilih periode lain atau hubungi admin bila berulang.");
+        }
+        return nilai;
     }
 }

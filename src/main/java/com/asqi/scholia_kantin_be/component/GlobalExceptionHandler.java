@@ -16,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.QueryTimeoutException;
@@ -338,6 +339,30 @@ public class GlobalExceptionHandler {
         }
         log.warn("Server sibuk: {}", ex.getMessage());
         return CommonResponse.serviceUnavailable(ex.getMessage(), RETRY_AFTER_DETIK);
+    }
+
+    /**
+     * Sisa {@link DataAccessException} yang tidak tertangkap handler yang lebih
+     * spesifik (issue #484).
+     *
+     * <p>Spring hanya menerjemahkan sebagian SQLState menjadi
+     * {@link QueryTimeoutException}. Query yang dibatalkan karena
+     * {@code SET LOCAL statement_timeout} (57014 — dipasang ekspor laporan di
+     * #452) kadang tiba sebagai {@code UncategorizedSQLException} mentah,
+     * sehingga dulu jatuh ke fallback 500 "Terjadi kesalahan pada server".
+     * Sekarang SQLState "coba lagi nanti" dijawab 503 + {@code Retry-After};
+     * kegagalan data lain tetap 500 generik agar SQL tidak bocor ke klien.
+     */
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<?> handleDataAccessTakTerklasifikasi(DataAccessException ex) {
+        if (MetrikDatabaseSibuk.apakahSibuk(ex)) {
+            log.warn("Akses data gagal karena kondisi sementara (SQLState={}): dijawab 503",
+                    MetrikDatabaseSibuk.sqlState(ex));
+            return handleDatabaseBusy(ex);
+        }
+        log.error("Kesalahan akses data tak terklasifikasi: {}", ex.getClass().getName());
+        ErrorLogger.printFilteredStackTrace(ex);
+        return CommonResponse.serverError("Terjadi kesalahan pada server");
     }
 
     // ────────────────────────────────────────────────────────────────

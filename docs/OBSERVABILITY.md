@@ -266,11 +266,21 @@ Setelah batas waktu aktif, kondisi berikut dijawab **503 + header `Retry-After`*
 | Kondisi | Exception | Label `db_busy_total` |
 |---|---|---|
 | Query terlalu lama | `QueryTimeoutException` | `query_timeout` |
-| Menunggu kunci terlalu lama | `CannotAcquireLockException` | `lock` |
-| Deadlock | `DeadlockLoserDataAccessException` | `deadlock` |
-| Serialization failure | `CannotSerializeTransactionException` | `serialisasi` |
-| Kolam penuh / DB tidak terjangkau | `CannotGetJdbcConnectionException` | `koneksi` |
+| Query dibatalkan `statement_timeout` (SQLState 57014) tapi tiba mentah dari driver | `UncategorizedSQLException` / `PSQLException` | `query_timeout` |
+| Menunggu kunci terlalu lama | `CannotAcquireLockException` (55P03) | `lock` |
+| Deadlock | `DeadlockLoserDataAccessException` (40P01) | `deadlock` |
+| Serialization failure | `CannotSerializeTransactionException` (40001) | `serialisasi` |
+| Kolam penuh / DB tidak terjangkau | `CannotGetJdbcConnectionException` (08006, 53300) | `koneksi` |
 | Kapasitas ekspor penuh | `ServerBusyException` | `lainnya` |
+
+Sejak issue #484, `GlobalExceptionHandler` juga memeriksa **SQLState** pada rantai
+`cause` (`MetrikDatabaseSibuk.sqlState`), bukan hanya tipe exception Spring. Alasannya:
+query yang dibatalkan `SET LOCAL statement_timeout` kadang tidak diterjemahkan Spring
+menjadi `QueryTimeoutException`, melainkan tetap `UncategorizedSQLException` — dulu itu
+jatuh ke 500 "Terjadi kesalahan pada server" (keluhan ekspor Excel laporan). SQLState
+yang dianggap "coba lagi nanti": `57014`, `55P03`, `40P01`, `40001`, `53300`,
+`08000`, `08001`, `08003`, `08006`. `DataAccessException` lain tetap 500 generik agar
+detail SQL tidak bocor ke klien.
 
 Log server menulis `Database sibuk (<NamaException>): permintaan dikembalikan 503`
 tanpa detail SQL. Ekspor laporan memakai `SET LOCAL statement_timeout` sendiri
