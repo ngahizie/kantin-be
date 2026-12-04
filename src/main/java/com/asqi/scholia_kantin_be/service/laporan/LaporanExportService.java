@@ -387,7 +387,7 @@ public class LaporanExportService {
                 List.of("Total penambahan saldo (semua waktu)", r.totalKreditSemua()),
                 List.of("Total pengurangan saldo (semua waktu)", r.totalDebitSemua()),
                 List.of("Selisih", r.selisih()),
-                List.of("SEIMBANG?", r.seimbang() ? "YA" : "TIDAK — PERIKSA!"));
+                List.of("Status Kecocokan", LabelLaporan.cocok(r.seimbang())));
         return berkas(sekolahId, "Cek Selisih Uang", label, header, baris);
     }
 
@@ -407,7 +407,7 @@ public class LaporanExportService {
         List<List<Object>> baris = new ArrayList<>();
         for (BarisStok b : data) {
             baris.add(List.of(nvl(b.menuId()), nvl(b.nama()), b.stok(), b.stokMinimum(),
-                    b.hpp(), b.nilaiPersediaan(), b.menipis() ? "YA" : ""));
+                    b.hpp(), b.nilaiPersediaan(), LabelLaporan.yaTidak(b.menipis())));
         }
         return berkas(sekolahId, "Laporan Stok", label, header, baris);
     }
@@ -434,7 +434,7 @@ public class LaporanExportService {
                     nvl(b.beritaAcaraId()),
                     nvl(b.namaMenu()),
                     nvl(b.kategoriNama()),
-                    nvl(b.jenis()),
+                    LabelLaporan.mutasiStok(b.jenis()),
                     b.qty(),
                     nvl(b.hppSnapshot()),
                     b.totalNilai(),
@@ -491,8 +491,8 @@ public class LaporanExportService {
         for (KartuStokItem.BarisMutasi m : kartu.mutasi()) {
             baris.add(List.of(
                     m.waktu() == null ? "" : FMT.format(m.waktu()),
-                    m.jenis() == null ? "" : m.jenis().name(),
-                    m.arah() == null ? "" : m.arah().name(),
+                    LabelLaporan.dari(m.jenis()),
+                    LabelLaporan.dari(m.arah()),
                     m.qty(), m.stokSetelah(), nvl(m.hppSnapshot()),
                     nvl(m.hargaBeliSatuan()), nvl(m.referensiId()),
                     nvl(m.alasan()), nvl(m.aktorNama())));
@@ -520,7 +520,7 @@ public class LaporanExportService {
         for (BarisPembatalanKasir b : data) {
             baris.add(List.of(
                     nvl(b.getTransaksiId()),
-                    b.getSubjekTipe() == null ? "" : b.getSubjekTipe().name(),
+                    LabelLaporan.dari(b.getSubjekTipe()),
                     nvl(b.getSiswaId()), b.getTotal(), nvl(b.getAlasanVoid()),
                     nvl(b.getVoidOleh()),
                     b.getVoidAt() == null ? "" : FMT.format(b.getVoidAt()),
@@ -608,7 +608,7 @@ public class LaporanExportService {
         // Kolom/barisnya dihilangkan, bukan diisi 0 yang bisa dibaca sebagai modal nol.
         boolean lihatHpp = bolehLihatLaba();
         List<List<Object>> ringkasan = new ArrayList<>();
-        ringkasan.add(List.of("Subjek", tipe.name() + " #" + siswaId));
+        ringkasan.add(List.of("Subjek", LabelLaporan.dari(tipe) + " #" + siswaId));
         ringkasan.add(List.of("Saldo saat ini", r.saldo()));
         ringkasan.add(List.of("Jumlah transaksi sukses", r.ringkasan().jumlahTransaksiSukses()));
         ringkasan.add(List.of("Nilai belanja sukses", r.ringkasan().nilaiBelanjaSukses()));
@@ -623,7 +623,7 @@ public class LaporanExportService {
         for (LaporanPerSiswa.BarisTransaksi t : r.transaksi()) {
             List<Object> baris = new ArrayList<>();
             baris.add(nvl(t.id()));
-            baris.add(t.status() == null ? "" : t.status().name());
+            baris.add(LabelLaporan.dari(t.status()));
             baris.add(t.total());
             if (lihatHpp) {
                 baris.add(nvl(t.totalHpp()));
@@ -639,8 +639,8 @@ public class LaporanExportService {
         for (LaporanPerSiswa.BarisMutasi m : r.mutasiSaldo()) {
             mutasi.add(List.of(
                     nvl(m.id()),
-                    m.jenis() == null ? "" : m.jenis().name(),
-                    nvl(m.arah()), m.nominal(), m.saldoSetelah(),
+                    LabelLaporan.dari(m.jenis()),
+                    LabelLaporan.arahMutasi(m.arah()), m.nominal(), m.saldoSetelah(),
                     nvl(m.transaksiId()), nvl(m.keterangan()),
                     m.waktu() == null ? "" : FMT.format(m.waktu())));
         }
@@ -657,7 +657,7 @@ public class LaporanExportService {
                         "Saldo Setelah", "Transaksi ID", "Keterangan", "Waktu"), mutasi));
 
         ProfilSekolah profil = cariProfilSekolah(sekolahId);
-        String judul = "Laporan Per Siswa - " + tipe.name() + " " + siswaId;
+        String judul = "Laporan Per Siswa - " + LabelLaporan.dari(tipe) + " " + siswaId;
         byte[] isi = excel.tulisBagian(judul, judul, profil.nama(), profil.alamat(), "Periode: " + label, bagian);
         String nama = judul.replaceAll("\\s+", "-").toLowerCase() + ".xlsx";
         return new HasilEkspor(nama, isi);
@@ -707,8 +707,8 @@ public class LaporanExportService {
                     nvl(b.siswaNis()),
                     nvl(b.siswaNama()),
                     nvl(b.siswaKelas()),
-                    nvl(b.jenis()),
-                    nvl(b.arah()),
+                    LabelLaporan.mutasiSaldo(b.jenis()),
+                    LabelLaporan.arahMutasi(b.arah()),
                     b.nominal(),
                     b.saldoSetelah(),
                     nvl(b.titikKasir()),

@@ -295,7 +295,7 @@ class LaporanStokServiceIT extends LaporanITSupport {
             for (var row : sheet) {
                 for (var cell : row) {
                     if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.STRING
-                            && "BARANG_MASUK".equals(cell.getStringCellValue())) {
+                            && "Barang Masuk".equals(cell.getStringCellValue())) {
                         jumlahBarangMasuk++;
                     }
                 }
