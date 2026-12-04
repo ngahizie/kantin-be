@@ -70,6 +70,14 @@ public final class AksesLaporan {
             AktorKantin.TU_SEKOLAH, AktorKantin.ADMIN_SEKOLAH,
             AktorKantin.PENGELOLA_KANTIN, AktorKantin.KEPSEK);
 
+    /**
+     * Koreksi/penyesuaian saldo bendahara: Bendahara &amp; Kepsek — cermin
+     * {@code @PerluPeran} pada {@code GET /api/saldo/koreksi}
+     * ({@code SaldoController.daftarKoreksi}, issue #494).
+     */
+    private static final Set<AktorKantin> KOREKSI_SALDO = EnumSet.of(
+            AktorKantin.TU_SEKOLAH, AktorKantin.KEPSEK);
+
     private static final Map<JenisLaporan, Set<AktorKantin>> PETA;
 
     static {
@@ -90,6 +98,7 @@ public final class AksesLaporan {
         peta.put(JenisLaporan.PER_SISWA, BENDAHARA_ADMIN);
         peta.put(JenisLaporan.SETORAN_TU, SETORAN);
         peta.put(JenisLaporan.RIWAYAT_TRANSAKSI, RIWAYAT_TRANSAKSI);
+        peta.put(JenisLaporan.KOREKSI_SALDO, KOREKSI_SALDO);
         PETA = Collections.unmodifiableMap(peta);
     }
 

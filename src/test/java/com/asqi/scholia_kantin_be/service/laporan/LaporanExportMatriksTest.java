@@ -2,6 +2,7 @@ package com.asqi.scholia_kantin_be.service.laporan;
 
 import com.asqi.scholia_kantin_be.component.exception.ForbiddenException;
 import com.asqi.scholia_kantin_be.controller.laporan.LaporanController;
+import com.asqi.scholia_kantin_be.service.saldo.SaldoOperasiService;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisBarangMasuk;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisKerugianStok;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisPembatalanKasir;
@@ -17,7 +18,10 @@ import com.asqi.scholia_kantin_be.dto.laporan.RingkasanRekonsiliasi;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanSaldoMengendap;
 import com.asqi.scholia_kantin_be.dto.umum.RekapSetoranItem;
 import com.asqi.scholia_kantin_be.enums.AktorKantin;
+import com.asqi.scholia_kantin_be.enums.ArahMutasi;
 import com.asqi.scholia_kantin_be.enums.ArahStok;
+import com.asqi.scholia_kantin_be.dto.saldo.MutasiKoreksiItem;
+import com.asqi.scholia_kantin_be.dto.umum.HalamanResponse;
 import com.asqi.scholia_kantin_be.enums.JenisLaporan;
 import com.asqi.scholia_kantin_be.enums.JenisMutasiSaldo;
 import com.asqi.scholia_kantin_be.enums.JenisMutasiStok;
@@ -78,12 +82,12 @@ import static org.mockito.Mockito.when;
  *       byte hasilnya dibuka kembali dengan Apache POI ({@link XSSFWorkbook}) dan
  *       diperiksa: kop judul + nama sekolah, header kolom yang diharapkan, dan
  *       minimal satu baris data.</li>
- *   <li>{@link #matriksPeran} — matriks 16 jenis × 5 peran di level controller:
+ *   <li>{@link #matriksPeran} — matriks 17 jenis × 5 peran di level controller:
  *       peran yang terdaftar di {@link AksesLaporan} → tidak melempar; peran lain
  *       → {@link ForbiddenException} (403) sebelum data disentuh.</li>
  * </ol>
  */
-@DisplayName("#471 — matriks ekspor: 16 JenisLaporan × peran (POI + 403)")
+@DisplayName("#471 — matriks ekspor: 17 JenisLaporan × peran (POI + 403)")
 class LaporanExportMatriksTest {
 
     private static final long SEKOLAH_ID = 7L;
@@ -99,6 +103,7 @@ class LaporanExportMatriksTest {
     private final LaporanSiswaService siswa = mock(LaporanSiswaService.class);
     private final LaporanSetoranService setoran = mock(LaporanSetoranService.class);
     private final JamKantin jam = mock(JamKantin.class);
+    private final SaldoOperasiService saldoOperasi = mock(SaldoOperasiService.class);
 
     /** Writer nyata — inti issue #471: berkas harus benar-benar terbentuk. */
     private final ExcelWriter excel = new ExcelWriter();
@@ -110,6 +115,7 @@ class LaporanExportMatriksTest {
     void siap() {
         service = new LaporanExportService(penjualan, saldo, stok, pembatalan, siswa,
                 setoran, excel, jam, null);
+        service.setSaldoOperasi(saldoOperasi);
         controller = new LaporanController(penjualan, saldo, stok, pembatalan, siswa,
                 setoran, service);
 
@@ -282,6 +288,27 @@ class LaporanExportMatriksTest {
                         List.of(new LaporanPerSiswa.BarisMutasi(1L, JenisMutasiSaldo.PENJUALAN,
                                 "DEBIT", 15_000L, 35_000L, 900L, "Belanja kantin", WAKTU))));
 
+        when(saldoOperasi.daftarKoreksi(eq(SEKOLAH_ID), any(), any(), anyInt(), anyInt()))
+                .thenReturn(HalamanResponse.<MutasiKoreksiItem>builder()
+                        .items(List.of(MutasiKoreksiItem.builder()
+                                .id(1L)
+                                .waktu(WAKTU)
+                                .subjekTipe(SubjekTipe.SISWA)
+                                .siswaId(SISWA_ID)
+                                .arah(ArahMutasi.KREDIT)
+                                .nominal(10_000L)
+                                .saldoSebelum(5_000L)
+                                .saldoSetelah(15_000L)
+                                .keterangan("Koreksi salah input")
+                                .referensiId("BA-KOR-1")
+                                .aktorId(12L)
+                                .build()))
+                        .total(1)
+                        .halaman(0)
+                        .ukuran(200)
+                        .totalHalaman(1)
+                        .build());
+
         when(siswa.riwayatKeseluruhan(eq(SEKOLAH_ID), any(), any(), any(), any(Pageable.class)))
                 .thenReturn(List.of(new LaporanRiwayatKeseluruhanItem("1", WAKTU, "PENJUALAN",
                         "DEBIT", 15_000L, 35_000L, "Kasir Kelas 7", "Rizky Pratama",
@@ -315,6 +342,7 @@ class LaporanExportMatriksTest {
             case KARTU_STOK -> List.of("Waktu", "Jenis", "Arah", "Stok Setelah");
             case SETORAN_TU -> List.of("Tanggal", "Petugas ID", "Selisih");
             case RIWAYAT_TRANSAKSI -> List.of("Waktu", "No. Transaksi", "NIS", "Petugas");
+            case KOREKSI_SALDO -> List.of("Waktu", "Ref ID", "Siswa ID", "Arah");
         };
     }
 
@@ -397,6 +425,8 @@ class LaporanExportMatriksTest {
                 List.of("PENJUALAN", "DEBIT"));
         assertTeks(JenisLaporan.REKONSILIASI, List.of("Cocok"), List.of("YA", "TIDAK — PERIKSA!"));
         assertTeks(JenisLaporan.STOK, List.of("Tidak"), List.of());
+        assertTeks(JenisLaporan.KOREKSI_SALDO, List.of("Kredit (Masuk)", "Koreksi salah input"),
+                List.of("KREDIT"));
     }
 
     /** Seluruh teks sel pada sheet pertama — cukup untuk memeriksa label. */
@@ -416,6 +446,24 @@ class LaporanExportMatriksTest {
         if (!terlarang.isEmpty()) {
             assertThat(semua).as("%s: nilai mentah tidak boleh muncul", jenis)
                     .doesNotContainAnyElementsOf(terlarang);
+        }
+    }
+
+    @Test
+    @DisplayName("#494: KOREKSI_SALDO tanpa data tetap menghasilkan berkas valid dengan header")
+    void koreksiSaldoTanpaData() throws Exception {
+        when(saldoOperasi.daftarKoreksi(eq(SEKOLAH_ID), any(), any(), anyInt(), anyInt()))
+                .thenReturn(HalamanResponse.<MutasiKoreksiItem>builder()
+                        .items(List.of()).total(0).halaman(0).ukuran(200).totalHalaman(0).build());
+
+        LaporanExportService.HasilEkspor hasil = service.ekspor(SEKOLAH_ID,
+                JenisLaporan.KOREKSI_SALDO, null, null, null, null, null);
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(hasil.isi()))) {
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(cariBarisHeader(sheet, List.of("Waktu", "Ref ID", "Siswa ID", "Arah")))
+                    .as("header tetap ada walau data kosong")
+                    .isGreaterThanOrEqualTo(0);
         }
     }
 }
