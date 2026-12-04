@@ -213,6 +213,12 @@
 > `PENJUALAN_KASIR`, `SALDO_MENGENDAP`, `REKONSILIASI`, `KERUGIAN_STOK`,
 > `RIWAYAT_TRANSAKSI`.
 
+> **Batas baris ekspor `RIWAYAT_TRANSAKSI` (issue #488).** Ekspor ini mengalir
+> (`SXSSFWorkbook`, halaman query 200 baris) dan tidak lagi menahan seluruh baris
+> di heap, tetapi melebihi `kantin.laporan.ekspor-baris-maks`
+> (`KANTIN_LAPORAN_EKSPOR_BARIS_MAKS`, default `100000`) ditolak **400**
+> "Persempit periode ekspor" — bukan berkas terpotong atau `OutOfMemoryError`.
+
 > **Invariant rekonsiliasi (PRD §5).** `selisih = (Σ KREDIT − Σ DEBIT) − saldo
 > mengendap` **harus 0**; `seimbang=false` menandakan ledger & cache tidak
 > sinkron. Perhitungan ini **all-time** untuk tenant, tidak mengikuti filter

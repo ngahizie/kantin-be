@@ -41,7 +41,9 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
@@ -102,6 +104,18 @@ public class LaporanExportService {
      */
     @Value("${kantin.laporan.ekspor-konkuren-maks:2}")
     private int eksporKonkurenMaks = 2;
+
+    /**
+     * Batas baris ekspor RIWAYAT_TRANSAKSI (issue #488).
+     *
+     * <p>Ekspor mengalir (SXSSF) dan tidak lagi menahan seluruh baris, tetapi
+     * berkas hasil akhir tetap ditampung sebagai {@code byte[]} untuk respons.
+     * Batas ini menjaga agar satu permintaan sah dengan rentang 366 hari tidak
+     * menghasilkan berkas raksasa; di atas batas pemanggil diminta mempersempit
+     * periode (400), bukan menerima berkas terpotong atau OOM.
+     */
+    @Value("${kantin.laporan.ekspor-baris-maks:100000}")
+    private int eksporBarisMaks = 100_000;
 
     private volatile Semaphore izinEkspor;
 
@@ -668,35 +682,98 @@ public class LaporanExportService {
         OffsetDateTime[] rentang = LaporanHelper.rentang(jam, tgl, dari, sampai);
         String label = labelPeriodeEfektif(rentang[0], rentang[1]);
 
-        List<LaporanRiwayatKeseluruhanItem> data = new ArrayList<>();
-        int nomorHalaman = 0;
-        List<LaporanRiwayatKeseluruhanItem> halaman;
-        do {
-            halaman = siswa.riwayatKeseluruhan(sekolahId, null, rentang[0], rentang[1],
-                    PageRequest.of(nomorHalaman, UkuranHalaman.UKURAN_MAKS));
-            data.addAll(halaman);
-            nomorHalaman++;
-        } while (halaman.size() == UkuranHalaman.UKURAN_MAKS);
-
         List<String> header = List.of("Waktu", "No. Transaksi", "NIS", "Nama Siswa", "Kelas",
                 "Jenis Mutasi", "Arah", "Nominal", "Saldo Setelah", "Titik Kasir", "Petugas");
-        List<List<Object>> baris = new ArrayList<>();
-        for (LaporanRiwayatKeseluruhanItem b : data) {
-            // Arrays.asList (bukan List.of) karena sebagian nilai boleh null.
-            baris.add(Arrays.asList(
-                    b.waktu() == null ? "" : FMT.format(b.waktu()),
-                    nvl(b.referensiId()),
-                    nvl(b.siswaNis()),
-                    nvl(b.siswaNama()),
-                    nvl(b.siswaKelas()),
-                    LabelLaporan.mutasiSaldo(b.jenis()),
-                    LabelLaporan.arahMutasi(b.arah()),
-                    b.nominal(),
-                    b.saldoSetelah(),
-                    nvl(b.titikKasir()),
-                    nvl(b.petugas())));
-        }
-        return berkas(sekolahId, "Riwayat Transaksi", label, header, baris);
+        return berkasMengalir(sekolahId, "Riwayat Transaksi", label, header,
+                barisRiwayatTransaksi(sekolahId, rentang[0], rentang[1]));
+    }
+
+    /**
+     * Baris ekspor riwayat transaksi sebagai {@link Iterable} <b>malas</b>
+     * (issue #488): setiap halaman query diambil saat penulis Excel memintanya,
+     * lalu dilepas setelah ditulis — tidak ada {@code data.addAll(...)} yang
+     * menahan seluruh hasil di heap.
+     *
+     * <p>Iterable ini satu kali pakai per iterasi: memanggil {@code iterator()}
+     * dua kali akan mengulang query dari halaman 0 (perilaku aman untuk
+     * {@code SXSSFWorkbook} yang hanya melakukan satu lintasan). Halaman
+     * berhenti saat jumlah baris &lt; {@link UkuranHalaman#UKURAN_MAKS}; urutan
+     * query stabil ({@code waktu DESC, id DESC}) sama seperti versi lama.
+     *
+     * <p>Melebihi {@code kantin.laporan.ekspor-baris-maks} (default 100.000)
+     * melempar {@link InvalidOperationException} saat baris ke-{@code n+1}
+     * diminta → pemanggil menerima 400 "persempit periode", bukan berkas
+     * terpotong. Exception terjadi sebelum berkas dikembalikan, dan
+     * {@code SXSSFWorkbook.dispose()} tetap membersihkan berkas sementara.
+     *
+     * @param sekolahId tenant pemanggil
+     * @param awal      batas bawah rentang efektif (inklusif)
+     * @param akhir     batas atas rentang efektif (eksklusif)
+     * @return iterable baris siap tulis
+     * @throws InvalidOperationException saat jumlah baris melebihi batas ekspor
+     */
+    private Iterable<List<Object>> barisRiwayatTransaksi(Long sekolahId,
+                                                         OffsetDateTime awal,
+                                                         OffsetDateTime akhir) {
+        return () -> new Iterator<>() {
+            private int nomorHalaman;
+            private int jumlahBaris;
+            private Iterator<LaporanRiwayatKeseluruhanItem> isi = List.<LaporanRiwayatKeseluruhanItem>of().iterator();
+            private boolean selesai;
+
+            @Override
+            public boolean hasNext() {
+                if (isi.hasNext()) {
+                    return true;
+                }
+                if (selesai) {
+                    return false;
+                }
+                List<LaporanRiwayatKeseluruhanItem> halaman = siswa.riwayatKeseluruhan(
+                        sekolahId, null, awal, akhir,
+                        PageRequest.of(nomorHalaman++, UkuranHalaman.UKURAN_MAKS));
+                selesai = halaman.size() < UkuranHalaman.UKURAN_MAKS;
+                isi = halaman.iterator();
+                return isi.hasNext();
+            }
+
+            @Override
+            public List<Object> next() {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
+                if (++jumlahBaris > eksporBarisMaks) {
+                    throw new InvalidOperationException("Ekspor riwayat transaksi melebihi "
+                            + eksporBarisMaks + " baris. Persempit periode ekspor.");
+                }
+                return barisRiwayat(isi.next());
+            }
+        };
+    }
+
+    /**
+     * Ubah satu item riwayat menjadi baris sel Excel (11 kolom).
+     *
+     * <p>Memakai {@link Arrays#asList} — bukan {@code List.of} — karena beberapa
+     * nilai (NIS, kelas, titik kasir, petugas) boleh {@code null} dan harus
+     * menjadi string kosong, bukan {@code NullPointerException}.
+     *
+     * @param b item riwayat transaksi/mutasi saldo
+     * @return baris siap tulis
+     */
+    private static List<Object> barisRiwayat(LaporanRiwayatKeseluruhanItem b) {
+        return Arrays.asList(
+                b.waktu() == null ? "" : FMT.format(b.waktu()),
+                nvl(b.referensiId()),
+                nvl(b.siswaNis()),
+                nvl(b.siswaNama()),
+                nvl(b.siswaKelas()),
+                LabelLaporan.mutasiSaldo(b.jenis()),
+                LabelLaporan.arahMutasi(b.arah()),
+                b.nominal(),
+                b.saldoSetelah(),
+                nvl(b.titikKasir()),
+                nvl(b.petugas()));
     }
 
     // ────────────────────────────────────────────────────────────────
@@ -705,6 +782,27 @@ public class LaporanExportService {
                                List<List<Object>> baris) {
         return berkas(sekolahId, judul, label, header, baris, null, null);
     }
+
+    /**
+     * Tulis berkas Excel dengan data mengalir ({@link ExcelWriter#tulisMengalir}).
+     *
+     * <p>Metadata sama dengan {@link #berkas(Long, String, String, List, List)} agar
+     * kop dan label periode konsisten; bedanya baris tidak ditampung di memori.
+     *
+     * @param baris iterable baris data (boleh malas / satu kali pakai)
+     */
+    private HasilEkspor berkasMengalir(Long sekolahId, String judul, String label,
+                                       List<String> header, Iterable<List<Object>> baris) {
+        ProfilSekolah profil = cariProfilSekolah(sekolahId);
+        List<String> metadata = List.of(
+                "Tanggal Cetak: " + FMT_CETAK.format(jam.sekarang()),
+                "Periode Laporan: " + label);
+        byte[] isi = excel.tulisMengalir(judul, judul, profil.nama(), profil.alamat(),
+                metadata, header, baris, null, null);
+        String nama = judul.replaceAll("\\s+", "-").toLowerCase() + ".xlsx";
+        return new HasilEkspor(nama, isi);
+    }
+
 
     /**
      * Tulis berkas Excel dengan metadata dua baris, baris total, dan catatan kaki opsional.

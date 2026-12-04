@@ -183,6 +183,9 @@ request **429** ⇒ kantin berhenti melayani.
 - [ ] `KANTIN_LAPORAN_EKSPOR_KONKUREN_MAKS` (default `2`, issue #452) diset.
       Ekspor membangun workbook di dalam transaksi; tanpa batas, beberapa
       ekspor besar sekaligus menghabiskan kolam dan memacetkan tap.
+- [ ] `KANTIN_LAPORAN_EKSPOR_BARIS_MAKS` (default `100000`, issue #488) diset.
+      Ekspor `RIWAYAT_TRANSAKSI` mengalir per halaman (SXSSF); periode dengan
+      baris di atas batas ditolak 400 "persempit periode", bukan OOM.
 - [ ] **WAJIB**: `KANTIN_FLYWAY_URL` / `KANTIN_FLYWAY_USERNAME` /
       `KANTIN_FLYWAY_PASSWORD` diisi (bukan opsional) — role runtime
       `kantin_app` hanya DML, jadi tanpa role migrasi Flyway gagal saat DDL.

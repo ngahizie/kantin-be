@@ -7,7 +7,10 @@ import org.apache.poi.ss.usermodel.HorizontalAlignment;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
+import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.xssf.streaming.SXSSFSheet;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.xssf.usermodel.XSSFCellStyle;
 import org.apache.poi.xssf.usermodel.XSSFColor;
 import org.apache.poi.xssf.usermodel.XSSFFont;
@@ -46,6 +49,13 @@ public class ExcelWriter {
     private static final byte[] RGB_TOTAL = new byte[] {(byte) 34, (byte) 85, (byte) 155};     // #22559B
 
     /**
+     * Jumlah baris yang ditahan di memori sebelum SXSSF menulis-flush ke berkas
+     * sementara. Kecil supaya ekspor besar tidak menumpuk objek {@code Row}/{@code Cell}
+     * di heap (issue #488); nilai ini hanya memengaruhi performa, bukan isi berkas.
+     */
+    private static final int JENDELA_BARIS_STREAMING = 200;
+
+    /**
      * Bangun workbook satu sheet standar dengan kop dan styling resmi.
      */
     public byte[] tulis(String namaSheet, List<String> judul, List<String> header,
@@ -80,162 +90,219 @@ public class ExcelWriter {
                         List<List<Object>> baris, List<Object> barisTotal, String catatanKaki) {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = wb.createSheet(sanitasiNamaSheet(namaSheet));
-
-            // Kolom A sebagai padding sisi kiri (lebar 3.0 karakter = ~768 twips)
-            sheet.setColumnWidth(0, 3 * 256);
-
-            int startCol = 1; // Kolom B
-            int jumlahKolom = (header != null && !header.isEmpty()) ? header.size() : 1;
-            int endCol = Math.max(startCol, startCol + jumlahKolom - 1);
-
-            // Buat gaya sel
-            XSSFCellStyle gayaJudul = buatGayaKop(wb, 16, true, RGB_NAVY, HorizontalAlignment.CENTER);
-            XSSFCellStyle gayaSekolah = buatGayaKop(wb, 13, true, RGB_NAVY, HorizontalAlignment.CENTER);
-            XSSFCellStyle gayaAlamat = buatGayaKop(wb, 10, false, RGB_GRAY, HorizontalAlignment.CENTER);
-            XSSFCellStyle gayaMeta = buatGayaKop(wb, 10, false, RGB_NAVY, HorizontalAlignment.LEFT);
-
-            XSSFCellStyle gayaHeader = buatGayaHeader(wb);
-            XSSFCellStyle gayaDataPutihKiri = buatGayaData(wb, false, HorizontalAlignment.LEFT);
-            XSSFCellStyle gayaDataPutihTengah = buatGayaData(wb, false, HorizontalAlignment.CENTER);
-            XSSFCellStyle gayaDataPutihKanan = buatGayaData(wb, false, HorizontalAlignment.RIGHT);
-            XSSFCellStyle gayaDataZebraKiri = buatGayaData(wb, true, HorizontalAlignment.LEFT);
-            XSSFCellStyle gayaDataZebraTengah = buatGayaData(wb, true, HorizontalAlignment.CENTER);
-            XSSFCellStyle gayaDataZebraKanan = buatGayaData(wb, true, HorizontalAlignment.RIGHT);
-            XSSFCellStyle gayaTotalKiri = buatGayaTotal(wb, HorizontalAlignment.LEFT);
-            XSSFCellStyle gayaTotalTengah = buatGayaTotal(wb, HorizontalAlignment.CENTER);
-            XSSFCellStyle gayaTotalKanan = buatGayaTotal(wb, HorizontalAlignment.RIGHT);
-            XSSFCellStyle gayaCatatan = buatGayaKop(wb, 10, false, RGB_GRAY, HorizontalAlignment.LEFT);
-
-            // Baris 0: Judul Laporan (tinggi 26pt)
-            Row r0 = sheet.createRow(0);
-            r0.setHeightInPoints(26f);
-            Cell c0 = r0.createCell(startCol);
-            c0.setCellValue(judulLaporan != null ? judulLaporan.toUpperCase() : "LAPORAN KANTIN");
-            c0.setCellStyle(gayaJudul);
-            if (endCol > startCol) {
-                sheet.addMergedRegion(new CellRangeAddress(0, 0, startCol, endCol));
-            }
-
-            // Baris 1: Nama Sekolah (tinggi 20pt)
-            Row r1 = sheet.createRow(1);
-            r1.setHeightInPoints(20f);
-            Cell c1 = r1.createCell(startCol);
-            c1.setCellValue(namaSekolah != null ? namaSekolah.toUpperCase() : "SEKOLAH SKOOLIA");
-            c1.setCellStyle(gayaSekolah);
-            if (endCol > startCol) {
-                sheet.addMergedRegion(new CellRangeAddress(1, 1, startCol, endCol));
-            }
-
-            // Baris 2: Alamat Sekolah (tinggi 16pt)
-            Row r2 = sheet.createRow(2);
-            r2.setHeightInPoints(16f);
-            Cell c2 = r2.createCell(startCol);
-            c2.setCellValue(alamatSekolah != null ? alamatSekolah : "Jl. Merdeka No. 1, Lingkungan Pendidikan SKOOLIA");
-            c2.setCellStyle(gayaAlamat);
-            if (endCol > startCol) {
-                sheet.addMergedRegion(new CellRangeAddress(2, 2, startCol, endCol));
-            }
-
-            // Baris 3: Pemisah kosong (tinggi 4pt)
-            Row r3 = sheet.createRow(3);
-            r3.setHeightInPoints(4f);
-
-            // Baris 4+: metadata. Satu entri = satu baris.
-            List<String> daftarMeta = (metadata == null || metadata.isEmpty())
-                    ? List.of("Dicetak pada: " + java.time.LocalDate.now())
-                    : metadata;
-            int r = 4;
-            for (String teksMeta : daftarMeta) {
-                Row barisMeta = sheet.createRow(r++);
-                barisMeta.setHeightInPoints(16f);
-                Cell cellMeta = barisMeta.createCell(startCol);
-                isiSel(cellMeta, teksMeta);
-                cellMeta.setCellStyle(gayaMeta);
-                if (endCol > startCol) {
-                    sheet.addMergedRegion(new CellRangeAddress(barisMeta.getRowNum(),
-                            barisMeta.getRowNum(), startCol, endCol));
-                }
-            }
-
-            // Header Kolom Tabel (tinggi 22pt)
-            if (header != null && !header.isEmpty()) {
-                Row row = sheet.createRow(r++);
-                row.setHeightInPoints(22f);
-                for (int c = 0; c < header.size(); c++) {
-                    Cell cell = row.createCell(startCol + c);
-                    cell.setCellValue(header.get(c));
-                    cell.setCellStyle(gayaHeader);
-                }
-            }
-
-            // Baris 6+: Data baris dengan zebra striping
-            if (baris != null) {
-                for (int i = 0; i < baris.size(); i++) {
-                    List<Object> data = baris.get(i);
-                    Row row = sheet.createRow(r++);
-                    row.setHeightInPoints(18f);
-                    boolean isZebra = (i % 2 == 1);
-
-                    for (int c = 0; c < data.size(); c++) {
-                        Cell cell = row.createCell(startCol + c);
-                        Object val = data.get(c);
-                        isiSel(cell, val);
-
-                        HorizontalAlignment align = tentukanAlignment(c < header.size() ? header.get(c) : "", val);
-                        if (isZebra) {
-                            if (align == HorizontalAlignment.RIGHT) cell.setCellStyle(gayaDataZebraKanan);
-                            else if (align == HorizontalAlignment.CENTER) cell.setCellStyle(gayaDataZebraTengah);
-                            else cell.setCellStyle(gayaDataZebraKiri);
-                        } else {
-                            if (align == HorizontalAlignment.RIGHT) cell.setCellStyle(gayaDataPutihKanan);
-                            else if (align == HorizontalAlignment.CENTER) cell.setCellStyle(gayaDataPutihTengah);
-                            else cell.setCellStyle(gayaDataPutihKiri);
-                        }
-                    }
-                }
-            }
-
-            // Baris total: latar #22559B, teks putih tebal.
-            if (barisTotal != null && !barisTotal.isEmpty()) {
-                Row row = sheet.createRow(r++);
-                row.setHeightInPoints(20f);
-                for (int c = 0; c < barisTotal.size(); c++) {
-                    Cell cell = row.createCell(startCol + c);
-                    Object val = barisTotal.get(c);
-                    isiSel(cell, val);
-                    String namaKolom = (header != null && c < header.size()) ? header.get(c) : "";
-                    HorizontalAlignment align = tentukanAlignment(namaKolom, val);
-                    if (align == HorizontalAlignment.RIGHT) cell.setCellStyle(gayaTotalKanan);
-                    else if (align == HorizontalAlignment.CENTER) cell.setCellStyle(gayaTotalTengah);
-                    else cell.setCellStyle(gayaTotalKiri);
-                }
-            }
-
-            // Catatan kaki: satu baris setelah data/total.
-            if (catatanKaki != null && !catatanKaki.isBlank()) {
-                Row row = sheet.createRow(r++);
-                row.setHeightInPoints(16f);
-                Cell cell = row.createCell(startCol);
-                isiSel(cell, catatanKaki);
-                cell.setCellStyle(gayaCatatan);
-                if (endCol > startCol) {
-                    sheet.addMergedRegion(new CellRangeAddress(row.getRowNum(), row.getRowNum(),
-                            startCol, endCol));
-                }
-            }
-
-            // Auto-width kolom B sampai selesai
-            for (int c = 0; c < jumlahKolom; c++) {
-                int colIdx = startCol + c;
-                sheet.autoSizeColumn(colIdx);
-                int lebar = Math.min(Math.max(sheet.getColumnWidth(colIdx) + 768, 11 * 256), 45 * 256);
-                sheet.setColumnWidth(colIdx, lebar);
-            }
-
+            tulisIsi(wb, sheet, judulLaporan, namaSekolah, alamatSekolah, metadata, header,
+                    baris, barisTotal, catatanKaki);
             wb.write(out);
             return out.toByteArray();
         } catch (IOException e) {
             throw new IllegalStateException("Gagal membangun berkas Excel", e);
+        }
+    }
+
+    /**
+     * Varian <b>streaming</b> dari {@link #tulis} untuk laporan berukuran besar
+     * (issue #488, ekspor riwayat transaksi).
+     *
+     * <p>Memakai {@link SXSSFWorkbook}: hanya {@value #JENDELA_BARIS_STREAMING}
+     * baris terakhir yang ditahan di heap, sisanya di-flush ke berkas sementara.
+     * {@code baris} boleh berupa {@link Iterable} malas yang mengambil halaman
+     * data saat diminta, sehingga pemanggil tidak perlu menampung seluruh hasil
+     * query lebih dulu. Isi, styling, dan urutan baris sama dengan {@link #tulis}.
+     *
+     * <p>Pemanggil <b>wajib</b> memastikan iterable tidak melempar exception
+     * setelah sebagian baris ditulis; bila itu terjadi, berkas tidak dikembalikan
+     * dan berkas sementara dibersihkan lewat {@code dispose()}.
+     *
+     * @param baris baris data; dapat berupa iterable malas (satu kali pakai)
+     * @return byte .xlsx; seluruh byte tetap ditampung di memori untuk respons
+     * @throws IllegalStateException bila POI gagal menulis berkas
+     */
+    public byte[] tulisMengalir(String namaSheet, String judulLaporan, String namaSekolah,
+                                String alamatSekolah, List<String> metadata, List<String> header,
+                                Iterable<List<Object>> baris, List<Object> barisTotal,
+                                String catatanKaki) {
+        SXSSFWorkbook wb = new SXSSFWorkbook(JENDELA_BARIS_STREAMING);
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            SXSSFSheet sheet = wb.createSheet(sanitasiNamaSheet(namaSheet));
+            // autoSizeColumn pada SXSSF hanya bekerja untuk kolom yang dilacak
+            // sebelum sel ditulis; pelacakan menyimpan lebar maksimum per kolom,
+            // bukan seluruh isi sel.
+            sheet.trackAllColumnsForAutoSizing();
+            tulisIsi(wb, sheet, judulLaporan, namaSekolah, alamatSekolah, metadata, header,
+                    baris, barisTotal, catatanKaki);
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Gagal membangun berkas Excel", e);
+        } finally {
+            // Hapus berkas sementara SXSSF; tanpa ini /tmp container menumpuk.
+            wb.dispose();
+        }
+    }
+
+    /**
+     * Tulis kop, header, baris data, total, catatan kaki, dan lebar kolom ke sheet
+     * yang sudah dibuat. Dipakai jalur {@link XSSFWorkbook} (data sudah di memori)
+     * maupun {@link SXSSFWorkbook} (data mengalir).
+     *
+     * <p>Gaya sel dibuat dari {@code wb}, jadi satu set gaya dipakai ulang untuk
+     * seluruh baris — penting agar jumlah style tidak meledak di berkas besar.
+     */
+    private void tulisIsi(Workbook wb, Sheet sheet, String judulLaporan, String namaSekolah,
+                          String alamatSekolah, List<String> metadata, List<String> header,
+                          Iterable<List<Object>> baris, List<Object> barisTotal,
+                          String catatanKaki) {
+
+        // Kolom A sebagai padding sisi kiri (lebar 3.0 karakter = ~768 twips)
+        sheet.setColumnWidth(0, 3 * 256);
+
+        int startCol = 1; // Kolom B
+        int jumlahKolom = (header != null && !header.isEmpty()) ? header.size() : 1;
+        int endCol = Math.max(startCol, startCol + jumlahKolom - 1);
+
+        // Buat gaya sel
+        XSSFCellStyle gayaJudul = buatGayaKop(wb, 16, true, RGB_NAVY, HorizontalAlignment.CENTER);
+        XSSFCellStyle gayaSekolah = buatGayaKop(wb, 13, true, RGB_NAVY, HorizontalAlignment.CENTER);
+        XSSFCellStyle gayaAlamat = buatGayaKop(wb, 10, false, RGB_GRAY, HorizontalAlignment.CENTER);
+        XSSFCellStyle gayaMeta = buatGayaKop(wb, 10, false, RGB_NAVY, HorizontalAlignment.LEFT);
+
+        XSSFCellStyle gayaHeader = buatGayaHeader(wb);
+        XSSFCellStyle gayaDataPutihKiri = buatGayaData(wb, false, HorizontalAlignment.LEFT);
+        XSSFCellStyle gayaDataPutihTengah = buatGayaData(wb, false, HorizontalAlignment.CENTER);
+        XSSFCellStyle gayaDataPutihKanan = buatGayaData(wb, false, HorizontalAlignment.RIGHT);
+        XSSFCellStyle gayaDataZebraKiri = buatGayaData(wb, true, HorizontalAlignment.LEFT);
+        XSSFCellStyle gayaDataZebraTengah = buatGayaData(wb, true, HorizontalAlignment.CENTER);
+        XSSFCellStyle gayaDataZebraKanan = buatGayaData(wb, true, HorizontalAlignment.RIGHT);
+        XSSFCellStyle gayaTotalKiri = buatGayaTotal(wb, HorizontalAlignment.LEFT);
+        XSSFCellStyle gayaTotalTengah = buatGayaTotal(wb, HorizontalAlignment.CENTER);
+        XSSFCellStyle gayaTotalKanan = buatGayaTotal(wb, HorizontalAlignment.RIGHT);
+        XSSFCellStyle gayaCatatan = buatGayaKop(wb, 10, false, RGB_GRAY, HorizontalAlignment.LEFT);
+
+        // Baris 0: Judul Laporan (tinggi 26pt)
+        Row r0 = sheet.createRow(0);
+        r0.setHeightInPoints(26f);
+        Cell c0 = r0.createCell(startCol);
+        c0.setCellValue(judulLaporan != null ? judulLaporan.toUpperCase() : "LAPORAN KANTIN");
+        c0.setCellStyle(gayaJudul);
+        if (endCol > startCol) {
+            sheet.addMergedRegion(new CellRangeAddress(0, 0, startCol, endCol));
+        }
+
+        // Baris 1: Nama Sekolah (tinggi 20pt)
+        Row r1 = sheet.createRow(1);
+        r1.setHeightInPoints(20f);
+        Cell c1 = r1.createCell(startCol);
+        c1.setCellValue(namaSekolah != null ? namaSekolah.toUpperCase() : "SEKOLAH SKOOLIA");
+        c1.setCellStyle(gayaSekolah);
+        if (endCol > startCol) {
+            sheet.addMergedRegion(new CellRangeAddress(1, 1, startCol, endCol));
+        }
+
+        // Baris 2: Alamat Sekolah (tinggi 16pt)
+        Row r2 = sheet.createRow(2);
+        r2.setHeightInPoints(16f);
+        Cell c2 = r2.createCell(startCol);
+        c2.setCellValue(alamatSekolah != null ? alamatSekolah : "Jl. Merdeka No. 1, Lingkungan Pendidikan SKOOLIA");
+        c2.setCellStyle(gayaAlamat);
+        if (endCol > startCol) {
+            sheet.addMergedRegion(new CellRangeAddress(2, 2, startCol, endCol));
+        }
+
+        // Baris 3: Pemisah kosong (tinggi 4pt)
+        Row r3 = sheet.createRow(3);
+        r3.setHeightInPoints(4f);
+
+        // Baris 4+: metadata. Satu entri = satu baris.
+        List<String> daftarMeta = (metadata == null || metadata.isEmpty())
+                ? List.of("Dicetak pada: " + java.time.LocalDate.now())
+                : metadata;
+        int r = 4;
+        for (String teksMeta : daftarMeta) {
+            Row barisMeta = sheet.createRow(r++);
+            barisMeta.setHeightInPoints(16f);
+            Cell cellMeta = barisMeta.createCell(startCol);
+            isiSel(cellMeta, teksMeta);
+            cellMeta.setCellStyle(gayaMeta);
+            if (endCol > startCol) {
+                sheet.addMergedRegion(new CellRangeAddress(barisMeta.getRowNum(),
+                        barisMeta.getRowNum(), startCol, endCol));
+            }
+        }
+
+        // Header Kolom Tabel (tinggi 22pt)
+        if (header != null && !header.isEmpty()) {
+            Row row = sheet.createRow(r++);
+            row.setHeightInPoints(22f);
+            for (int c = 0; c < header.size(); c++) {
+                Cell cell = row.createCell(startCol + c);
+                cell.setCellValue(header.get(c));
+                cell.setCellStyle(gayaHeader);
+            }
+        }
+
+        // Baris 6+: Data baris dengan zebra striping
+        if (baris != null) {
+            int i = 0;
+            for (List<Object> data : baris) {
+                Row row = sheet.createRow(r++);
+                row.setHeightInPoints(18f);
+                boolean isZebra = (i % 2 == 1);
+                i++;
+
+                for (int c = 0; c < data.size(); c++) {
+                    Cell cell = row.createCell(startCol + c);
+                    Object val = data.get(c);
+                    isiSel(cell, val);
+
+                    HorizontalAlignment align = tentukanAlignment(c < header.size() ? header.get(c) : "", val);
+                    if (isZebra) {
+                        if (align == HorizontalAlignment.RIGHT) cell.setCellStyle(gayaDataZebraKanan);
+                        else if (align == HorizontalAlignment.CENTER) cell.setCellStyle(gayaDataZebraTengah);
+                        else cell.setCellStyle(gayaDataZebraKiri);
+                    } else {
+                        if (align == HorizontalAlignment.RIGHT) cell.setCellStyle(gayaDataPutihKanan);
+                        else if (align == HorizontalAlignment.CENTER) cell.setCellStyle(gayaDataPutihTengah);
+                        else cell.setCellStyle(gayaDataPutihKiri);
+                    }
+                }
+            }
+        }
+
+        // Baris total: latar #22559B, teks putih tebal.
+        if (barisTotal != null && !barisTotal.isEmpty()) {
+            Row row = sheet.createRow(r++);
+            row.setHeightInPoints(20f);
+            for (int c = 0; c < barisTotal.size(); c++) {
+                Cell cell = row.createCell(startCol + c);
+                Object val = barisTotal.get(c);
+                isiSel(cell, val);
+                String namaKolom = (header != null && c < header.size()) ? header.get(c) : "";
+                HorizontalAlignment align = tentukanAlignment(namaKolom, val);
+                if (align == HorizontalAlignment.RIGHT) cell.setCellStyle(gayaTotalKanan);
+                else if (align == HorizontalAlignment.CENTER) cell.setCellStyle(gayaTotalTengah);
+                else cell.setCellStyle(gayaTotalKiri);
+            }
+        }
+
+        // Catatan kaki: satu baris setelah data/total.
+        if (catatanKaki != null && !catatanKaki.isBlank()) {
+            Row row = sheet.createRow(r++);
+            row.setHeightInPoints(16f);
+            Cell cell = row.createCell(startCol);
+            isiSel(cell, catatanKaki);
+            cell.setCellStyle(gayaCatatan);
+            if (endCol > startCol) {
+                sheet.addMergedRegion(new CellRangeAddress(row.getRowNum(), row.getRowNum(),
+                        startCol, endCol));
+            }
+        }
+
+        // Auto-width kolom B sampai selesai
+        for (int c = 0; c < jumlahKolom; c++) {
+            int colIdx = startCol + c;
+            sheet.autoSizeColumn(colIdx);
+            int lebar = Math.min(Math.max(sheet.getColumnWidth(colIdx) + 768, 11 * 256), 45 * 256);
+            sheet.setColumnWidth(colIdx, lebar);
         }
     }
 
@@ -431,9 +498,9 @@ public class ExcelWriter {
         return HorizontalAlignment.LEFT;
     }
 
-    private XSSFCellStyle buatGayaKop(XSSFWorkbook wb, int ukuran, boolean tebal, byte[] warnaRgb, HorizontalAlignment align) {
-        XSSFCellStyle style = wb.createCellStyle();
-        XSSFFont font = wb.createFont();
+    private XSSFCellStyle buatGayaKop(Workbook wb, int ukuran, boolean tebal, byte[] warnaRgb, HorizontalAlignment align) {
+        XSSFCellStyle style = (XSSFCellStyle) wb.createCellStyle();
+        XSSFFont font = (XSSFFont) wb.createFont();
         font.setFontName("Calibri");
         font.setFontHeightInPoints((short) ukuran);
         font.setBold(tebal);
@@ -444,9 +511,9 @@ public class ExcelWriter {
         return style;
     }
 
-    private XSSFCellStyle buatGayaHeader(XSSFWorkbook wb) {
-        XSSFCellStyle style = wb.createCellStyle();
-        XSSFFont font = wb.createFont();
+    private XSSFCellStyle buatGayaHeader(Workbook wb) {
+        XSSFCellStyle style = (XSSFCellStyle) wb.createCellStyle();
+        XSSFFont font = (XSSFFont) wb.createFont();
         font.setFontName("Calibri");
         font.setFontHeightInPoints((short) 10);
         font.setBold(true);
@@ -466,9 +533,9 @@ public class ExcelWriter {
         return style;
     }
 
-    private XSSFCellStyle buatGayaTotal(XSSFWorkbook wb, HorizontalAlignment align) {
-        XSSFCellStyle style = wb.createCellStyle();
-        XSSFFont font = wb.createFont();
+    private XSSFCellStyle buatGayaTotal(Workbook wb, HorizontalAlignment align) {
+        XSSFCellStyle style = (XSSFCellStyle) wb.createCellStyle();
+        XSSFFont font = (XSSFFont) wb.createFont();
         font.setFontName("Calibri");
         font.setFontHeightInPoints((short) 10);
         font.setBold(true);
@@ -485,9 +552,9 @@ public class ExcelWriter {
         return style;
     }
 
-    private XSSFCellStyle buatGayaData(XSSFWorkbook wb, boolean isZebra, HorizontalAlignment align) {
-        XSSFCellStyle style = wb.createCellStyle();
-        XSSFFont font = wb.createFont();
+    private XSSFCellStyle buatGayaData(Workbook wb, boolean isZebra, HorizontalAlignment align) {
+        XSSFCellStyle style = (XSSFCellStyle) wb.createCellStyle();
+        XSSFFont font = (XSSFFont) wb.createFont();
         font.setFontName("Calibri");
         font.setFontHeightInPoints((short) 11);
         style.setFont(font);
