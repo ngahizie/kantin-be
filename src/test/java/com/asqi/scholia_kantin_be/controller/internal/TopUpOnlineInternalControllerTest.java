@@ -3,8 +3,6 @@ package com.asqi.scholia_kantin_be.controller.internal;
 import com.asqi.scholia_kantin_be.component.GlobalExceptionHandler;
 import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import com.asqi.scholia_kantin_be.model.MutasiSaldo;
-import com.asqi.scholia_kantin_be.model.Siswa;
-import com.asqi.scholia_kantin_be.repository.siswa.SiswaRepository;
 import com.asqi.scholia_kantin_be.service.kasir.HasilMutasiSaldo;
 import com.asqi.scholia_kantin_be.service.saldo.SaldoTopUpService;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +35,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class TopUpOnlineInternalControllerTest {
 
     private SaldoTopUpService saldoTopUp;
-    private SiswaRepository siswaRepo;
     private MockMvc mockMvc;
 
     private static final String BADAN = """
@@ -47,9 +44,6 @@ class TopUpOnlineInternalControllerTest {
     @BeforeEach
     void setUp() {
         saldoTopUp = mock(SaldoTopUpService.class);
-        siswaRepo = mock(SiswaRepository.class);
-        when(siswaRepo.findByIdAndSekolahId(7L, 1L))
-                .thenReturn(java.util.Optional.of(Siswa.builder().build()));
         // Validator eksplisit: tanpa ini standalone MockMvc tidak menjalankan
         // anotasi @Valid, sehingga kasus 400 tidak benar-benar teruji.
         org.springframework.validation.beanvalidation.LocalValidatorFactoryBean validator =
@@ -57,7 +51,7 @@ class TopUpOnlineInternalControllerTest {
         validator.afterPropertiesSet();
 
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new TopUpOnlineInternalController(saldoTopUp, siswaRepo))
+                .standaloneSetup(new TopUpOnlineInternalController(saldoTopUp))
                 .setControllerAdvice(new GlobalExceptionHandler(
                         mock(com.asqi.scholia_kantin_be.config.ValidasiContractConfig.class)))
                 .setValidator(validator)
@@ -112,15 +106,15 @@ class TopUpOnlineInternalControllerTest {
     }
 
     @Test
-    @DisplayName("siswa milik sekolah lain → 404 dari validasi tenant, service tidak dipanggil")
+    @DisplayName("siswa milik sekolah lain → 404 dari service (validasi tenant), bukan 409")
     void siswaTenantLain() throws Exception {
-        when(siswaRepo.findByIdAndSekolahId(7L, 1L)).thenReturn(java.util.Optional.empty());
+        when(saldoTopUp.topUpOnline(1L, 7L, 50_000L, "PG-1", "Ibu", "QRIS", null))
+                .thenThrow(new NotFoundEntity("Siswa tidak ditemukan pada sekolah tersebut"));
 
         mockMvc.perform(post("/api/internal/topup-online")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(BADAN))
                 .andExpect(status().isNotFound());
 
-        verifyNoInteractions(saldoTopUp);
     }
 }

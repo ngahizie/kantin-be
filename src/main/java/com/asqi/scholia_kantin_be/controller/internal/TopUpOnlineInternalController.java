@@ -2,11 +2,9 @@ package com.asqi.scholia_kantin_be.controller.internal;
 
 import com.asqi.scholia_kantin_be.dto.integrasi.TopUpOnlineRequest;
 import com.asqi.scholia_kantin_be.dto.integrasi.TopUpOnlineResponse;
-import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import com.asqi.scholia_kantin_be.payload.response.CommonResponse;
 import com.asqi.scholia_kantin_be.payload.response.Response;
 import com.asqi.scholia_kantin_be.service.kasir.HasilMutasiSaldo;
-import com.asqi.scholia_kantin_be.repository.siswa.SiswaRepository;
 import com.asqi.scholia_kantin_be.service.saldo.SaldoTopUpService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -29,10 +27,11 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p><b>Otorisasi:</b> tidak ada token pengguna dan tidak ada {@code @PerluPeran}
  * — pemanggil adalah mesin (PG/callback-be), bukan staf. Karena itu
- * {@code sekolahId} <b>wajib</b> dikirim dan divalidasi lebih dulu ke tabel
- * {@code siswa}: siswa yang bukan milik sekolah itu → <b>404</b> sebelum satu
- * baris pun ditulis (PRD §11.4). Tanpa pemeriksaan ini, penulisan lintas tenant
- * baru tertolak di lapisan DB dan muncul sebagai <b>409</b> yang menyesatkan.
+ * {@code sekolahId} <b>wajib</b> dikirim dan divalidasi di service
+ * ({@code SaldoTopUpService.topUpOnline}) terhadap tabel {@code siswa}: siswa
+ * yang bukan milik sekolah itu → <b>404</b> sebelum satu baris pun ditulis
+ * (PRD §11.4). Controller tetap tipis — akses data lewat service
+ * ({@code ArsitekturLayerArchTest}).
  *
  * <p><b>Idempotensi:</b> kunci {@code TOPUP-ONLINE-<refId>} (tenant-scoped)
  * disusun di {@code SaldoTopUpService}; callback duplikat dibalas <b>200</b>
@@ -50,18 +49,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class TopUpOnlineInternalController {
 
     private final SaldoTopUpService saldoTopUp;
-    private final SiswaRepository siswaRepo;
 
     @PostMapping("topup-online")
     public ResponseEntity<Response<TopUpOnlineResponse>> topUpOnline(
             @Valid @RequestBody TopUpOnlineRequest permintaan) {
-
-        // Tenant dulu, baru tulis: siswa sekolah lain tidak boleh membuat baris
-        // saldo/mutasi di sekolah pemanggil (PRD §11.4).
-        if (siswaRepo.findByIdAndSekolahId(permintaan.getSiswaId(), permintaan.getSekolahId())
-                .isEmpty()) {
-            throw new NotFoundEntity("Siswa tidak ditemukan pada sekolah tersebut");
-        }
 
         HasilMutasiSaldo hasil = saldoTopUp.topUpOnline(
                 permintaan.getSekolahId(),
