@@ -3,8 +3,8 @@
 > **Single source of truth endpoint kantin-be.** Semua path berprefix `/api`.
 > Respons selalu dibungkus `Response<T>` (`{ responseCode, message, data, ... }`).
 >
-> **Sinkron terakhir:** 2026-11-24 · **Total: 94 endpoint** (93 di `controller/` + 1 shim dev)
-> di **13 controller**. Dijaga otomatis oleh `ApiEndpointsDocTest` — uji ini
+> **Sinkron terakhir:** 2026-12-07 · **Total: 95 endpoint** (94 di `controller/` + 1 shim dev)
+> di **14 controller**. Dijaga otomatis oleh `ApiEndpointsDocTest` — uji ini
 > **gagal** bila daftar di bawah tidak lagi sama persis dengan anotasi
 > `@…Mapping` di kode. Bila menambah/mengubah endpoint, perbarui dokumen ini.
 >
@@ -314,6 +314,7 @@
 
 | Method | Path | Keterangan |
 |---|---|---|
+| `POST` | `/api/internal/topup-online` | Callback top-up online dari PG/callback-be (#496). Body `{sekolahId, siswaId, nominal, refId, penyetor?, kanal?}`; idempoten per `refId` (`TOPUP-ONLINE-<refId>`, tenant-scoped). Balasan `200` memuat `idempotentReplay` — duplikat = sukses tanpa mutasi baru. `400` badan tidak valid, `404` siswa bukan milik `sekolahId`, `401` HMAC gagal |
 
 > **Header:** `X-Internal-Timestamp` (epoch detik) + `X-Internal-Signature`
 > (`sha256=<hex HMAC-SHA256(rahasia, timestamp + "." + body)>`). GET tanpa body.

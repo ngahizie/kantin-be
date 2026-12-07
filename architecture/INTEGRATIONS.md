@@ -169,23 +169,83 @@ Optional<Siswa> findByRfidUid(String rfidUid);
 
 ---
 
-## 5. Top-up Online (callback-be) — BELUM ADA ENDPOINT
+## 5. Top-up Online (callback-be) — `POST /api/internal/topup-online`
 
-> **Status (issue #489):** pipa webhook masuk (`/api/webhook/**`,
-> `WebhookController`, `WebhookSignatureFilter`, `WebhookHandlerPort`, dan tabel
-> `webhook_event`) sudah **dihapus di skema v2**. `SaldoTopUpService.topUpOnline(...)`
-> tetap ada dan teruji, tetapi **belum punya pemanggil HTTP** — saat ini hanya tes
-> yang memanggilnya. Kontrak callback-be (Q4) karenanya belum dapat dipakai.
-> Pekerjaan lanjutan dilacak di **#496** (endpoint pengganti + kontrak Q4).
+> **Status (issue #496, lanjutan #489):** endpoint pengganti sudah terpasang.
+> Jalur webhook lama (`/api/webhook/**`, `KANTIN_WEBHOOK_*`, tabel
+> `webhook_event`) **tetap** dihapus; yang dipakai sekarang jalur internal yang
+> sudah ada.
 
-- Saldo bertambah **hanya** lewat `topUpOnline(...)`, idempoten per `refId` PG dan
-  tenant-scoped (PRD §11.3/§11.4, V10). Callback duplikat ≠ saldo dua kali.
-- Dana top-up online dicatat sebagai dana titipan, bukan pendapatan (PRD §5),
-  dan aksinya diaudit (§11.7). Saldo tidak bertambah sebelum callback sukses.
-- Bila fitur diaktifkan kembali, endpoint pengganti wajib memakai autentikasi
-  mesin-ke-mesin: `InternalSignatureFilter` (`KANTIN_INTERNAL_SECRET`) atau filter
-  HMAC baru dengan rahasia sendiri. Jangan menghidupkan kembali `KANTIN_WEBHOOK_*`
-  yang sudah dihapus.
+### Kontrak (usulan kantin-be — menunggu konfirmasi tim callback-be, Q4)
+
+Permintaan `POST /api/internal/topup-online`, `Content-Type: application/json`:
+
+```json
+{
+  "sekolahId": 10,
+  "siswaId": 1001,
+  "nominal": 50000,
+  "refId": "PG-2026-0001",
+  "penyetor": "Ibu Sinta",
+  "kanal": "QRIS"
+}
+```
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `sekolahId` | ya | tenant pemilik siswa; divalidasi ke data saldo |
+| `siswaId` | ya | subjek top-up |
+| `nominal` | ya | > 0, tunduk batas min/maks top-up sekolah (PRD §8.2) |
+| `refId` | ya | identitas transaksi PG, ≤ 51 karakter (kunci `TOPUP-ONLINE-<refId>` ≤ 64) |
+| `penyetor` | tidak | ≤ 120 karakter, hanya keterangan |
+| `kanal` | tidak | ≤ 40 karakter, hanya keterangan |
+
+Respons `200`:
+
+```json
+{
+  "code": 200,
+  "data": {
+    "refId": "PG-2026-0001",
+    "mutasiId": 987,
+    "saldoSebelum": 15000,
+    "saldoSetelah": 65000,
+    "idempotentReplay": false,
+    "waktu": "2026-12-07T09:00:00+07:00"
+  }
+}
+```
+
+`idempotentReplay=true` berarti `refId` itu sudah pernah diproses: **sukses tanpa
+mutasi baru** (bukan error) — pemanggil berhenti retry. Status lain: `400`
+badan tidak valid, `401` HMAC/anti-replay gagal, `404` siswa bukan milik
+`sekolahId` itu, `503` rahasia internal belum dikonfigurasi.
+
+### Autentikasi
+
+Mesin-ke-mesin memakai `InternalSignatureFilter` yang sudah ada: header
+`X-Internal-Timestamp` (epoch detik) + `X-Internal-Signature`
+(`HMAC-SHA256(rahasia, timestamp + "." + body)`), rahasia
+`KANTIN_INTERNAL_SECRET` (boleh dirotasi dengan `..._PREVIOUS`). Tidak ada token
+pengguna dan tidak ada `@PerluPeran`; `KANTIN_WEBHOOK_*` tidak dihidupkan lagi.
+
+### Jaminan
+
+- Saldo bertambah **hanya** lewat `SaldoTopUpService.topUpOnline(...)`, idempoten
+  per `refId` PG dan tenant-scoped (PRD §11.3/§11.4). Callback duplikat ≠ saldo
+  dua kali; `refId` sama di sekolah berbeda = mutasi berbeda.
+- Dana top-up online dicatat sebagai dana titipan, bukan pendapatan (PRD §5).
+- Aksi `TOPUP_ONLINE` diaudit hanya untuk mutasi baru (replay tidak menulis audit
+  ganda, PRD §11.7); log tidak memuat nama siswa.
+- Notifikasi ke ortu dikirim best-effort setelah mutasi baru (PRD §8.4).
+
+### Verifikasi
+
+`TopUpOnlineInternalIT` (HTTP sungguhan + PostgreSQL Testcontainers):
+tanpa signature → 401, signature salah → 401, timestamp kedaluwarsa → 401,
+callback sah → saldo + audit sekali, duplikat → 200 replay tanpa tambahan,
+`refId` sama di tenant lain → mutasi terpisah, siswa tenant lain → 404,
+`nominal` 0 → 400.
 
 ---
 

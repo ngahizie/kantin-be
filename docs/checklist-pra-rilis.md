@@ -209,7 +209,8 @@ request **429** ⇒ kantin berhenti melayani.
 
 - [ ] Login admin/TU berhasil
 - [ ] Tap kartu kasir berhasil (SLO p95 ≤ 1 dtk — `docs/uji-beban-tap.md`)
-- [ ] ~~Webhook top-up online terverifikasi E2E~~ — **N/A**: endpoint webhook dihapus di skema v2 (issue #489)
+- [ ] `POST /api/internal/topup-online` berhasil dengan signature sah (top-up online naik sekali), dan callback duplikat (`refId` sama) dibalas `200` dengan `idempotentReplay=true` tanpa menambah saldo (#496)
+- [ ] ~~Webhook top-up online terverifikasi E2E~~ — **N/A**: endpoint webhook dihapus di skema v2 (issue #489); digantikan endpoint internal di atas
 - [ ] Endpoint internal (admin-be cek UID Kartu Tamu) berhasil dengan signature sah
 
 ## H. Sign-off

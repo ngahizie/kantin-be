@@ -92,6 +92,7 @@ Controller (tipis) ──► Service (aturan bisnis) ──► DB
 | `GET /actuator/health` | publik | — |
 | `GET /actuator/prometheus` | token (default fail-closed; set `KANTIN_METRICS_PUBLIC=true` untuk membuka scrape tanpa JWT) | — |
 | `GET /api/internal/**` | **HMAC-SHA256 + anti-replay** (rahasia terpisah) | — (mesin-ke-mesin) |
+| `POST /api/internal/topup-online` | **HMAC-SHA256 + anti-replay** (rahasia terpisah); idempoten per `refId`, tenant-scoped (#496) | — (callback PG/callback-be) |
 | `GET /api/auth/me` | token | apa pun yang valid |
 | `POST /api/kasir/tap` | token | PETUGAS/PENGELOLA/ADMIN |
 
