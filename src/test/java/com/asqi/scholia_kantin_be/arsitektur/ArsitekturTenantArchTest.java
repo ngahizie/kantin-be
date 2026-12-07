@@ -16,8 +16,17 @@ import org.springframework.web.bind.annotation.RestController;
  * hanya kesepakatan lisan: controller baru yang lupa menyentuh TenantContext
  * akan lolos review dan membuka kebocoran lintas sekolah. Sekarang build gagal.
  *
- * <p>Dua controller sengaja dikecualikan karena berjalan SEBELUM token ada:
- * {@code AuthController} (login) dan {@code DevLoginController} (shim lokal).
+ * <p>Tiga controller sengaja dikecualikan:
+ * <ul>
+ *   <li>{@code AuthController} (login) dan {@code DevLoginController} (shim
+ *       lokal) — berjalan SEBELUM token ada;</li>
+ *   <li>{@code TopUpOnlineInternalController} (#496) — endpoint mesin-ke-mesin
+ *       di {@code /api/internal/**} yang diautentikasi HMAC, bukan token user.
+ *       Tenant datang dari badan permintaan tetapi <b>divalidasi</b> di
+ *       {@code SaldoTopUpService} ke tabel {@code siswa} (siswa sekolah lain →
+ *       404), jadi aturan "tenant bukan dari klien tanpa verifikasi" tetap
+ *       terjaga.</li>
+ * </ul>
  */
 @AnalyzeClasses(
         packages = "com.asqi.scholia_kantin_be",
@@ -29,6 +38,7 @@ class ArsitekturTenantArchTest {
             .that().areAnnotatedWith(RestController.class)
             .and().haveSimpleNameNotEndingWith("AuthController")
             .and().haveSimpleNameNotEndingWith("DevLoginController")
+            .and().haveSimpleNameNotEndingWith("TopUpOnlineInternalController")
             .should().dependOnClassesThat().haveSimpleName("TenantContext")
             .because("sekolahId harus berasal dari JWT (TenantContext), bukan dari klien — A01")
             .allowEmptyShould(false);

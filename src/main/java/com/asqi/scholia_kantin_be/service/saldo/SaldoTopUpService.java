@@ -1,6 +1,7 @@
 package com.asqi.scholia_kantin_be.service.saldo;
 
 import com.asqi.scholia_kantin_be.component.exception.InvalidOperationException;
+import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import com.asqi.scholia_kantin_be.component.logging.AuditLogger;
 import com.asqi.scholia_kantin_be.dto.konfigurasi.PengaturanKantinResponse;
 import com.asqi.scholia_kantin_be.enums.ArahMutasi;
@@ -9,6 +10,7 @@ import com.asqi.scholia_kantin_be.enums.JenisNotifikasi;
 import com.asqi.scholia_kantin_be.enums.ReferensiTipe;
 import com.asqi.scholia_kantin_be.enums.SubjekTipe;
 import com.asqi.scholia_kantin_be.helper.KunciIdempotensi;
+import com.asqi.scholia_kantin_be.repository.siswa.SiswaRepository;
 import com.asqi.scholia_kantin_be.service.kasir.HasilMutasiSaldo;
 import com.asqi.scholia_kantin_be.service.kasir.LedgerSaldoService;
 import com.asqi.scholia_kantin_be.service.kasir.PerintahMutasiSaldo;
@@ -46,6 +48,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SaldoTopUpService {
 
     private final LedgerSaldoService ledgerSaldo;
+    private final SiswaRepository siswaRepo;
     private final AuditLogger auditLogger;
     private final BukuKasPostingService bukuKasPosting;
     private final NotifikasiService notifikasi;
@@ -161,6 +164,12 @@ public class SaldoTopUpService {
         }
         if (refIdPg == null || refIdPg.isBlank()) {
             throw new InvalidOperationException("Referensi transaksi PG (refId) wajib diisi");
+        }
+        // Tenant dulu, baru tulis (PRD §11.4): siswa sekolah lain tidak boleh
+        // membuat baris saldo/mutasi di sekolah pemanggil. Tanpa ini penolakan
+        // baru terjadi di lapisan DB dan muncul sebagai 409 yang menyesatkan.
+        if (siswaId == null || siswaRepo.findByIdAndSekolahId(siswaId, sekolahId).isEmpty()) {
+            throw new NotFoundEntity("Siswa tidak ditemukan pada sekolah tersebut");
         }
         String ref = refIdPg.trim();
 

@@ -136,7 +136,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/saldo")
                 || path.startsWith("/api/stok")
                 || path.startsWith("/api/katalog")
-                || path.startsWith("/api/kontrol-kartu"))) {
+                || path.startsWith("/api/kontrol-kartu")
+                // #496: callback top-up online memindahkan uang (kredit saldo) lewat
+                // jalur mesin-ke-mesin; HMAC tetap kontrol utama, batas ketat ini
+                // jaring pengaman bila rahasia internal bocor. GET internal (lookup
+                // UID) tidak terpengaruh karena syarat `mutasi` di atas.
+                || path.startsWith("/api/internal"))) {
             return Kategori.SENSITIF;
         }
         if (path.startsWith("/api")) {
