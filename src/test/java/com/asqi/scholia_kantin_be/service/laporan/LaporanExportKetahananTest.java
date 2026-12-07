@@ -13,6 +13,7 @@ import com.asqi.scholia_kantin_be.dto.laporan.BarisStok;
 import com.asqi.scholia_kantin_be.dto.laporan.KartuStokItem;
 import com.asqi.scholia_kantin_be.dto.laporan.LaporanPerSiswa;
 import com.asqi.scholia_kantin_be.dto.laporan.LaporanRiwayatKeseluruhanItem;
+import com.asqi.scholia_kantin_be.dto.laporan.MutasiStokItem;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanPenjualan;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanRekonsiliasi;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanSaldoMengendap;
@@ -200,6 +201,22 @@ class LaporanExportKetahananTest {
     }
 
     @Test
+    @DisplayName("#498: MUTASI_STOK tanpa menuId diterima — header Menu + label 'Semua Periode'")
+    void mutasiStokTanpaMenuIdDiterima() throws Exception {
+        stubTanpaData();
+
+        LaporanExportService.HasilEkspor hasil = service.ekspor(SEKOLAH_ID,
+                JenisLaporan.MUTASI_STOK, null, null, null, null, null);
+
+        assertThat(hasil.namaBerkas()).isEqualTo("laporan-mutasi-stok.xlsx");
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(hasil.isi()))) {
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(adaTeks(sheet, "Semua Periode")).as("label periode").isTrue();
+            assertThat(adaTeks(sheet, "Menu")).as("kolom Menu").isTrue();
+        }
+    }
+
+    @Test
     @DisplayName("PER_SISWA tanpa data siswa ditolak 400 (dulu NPE → 500)")
     void perSiswaTanpaDataDitolak() {
         when(siswa.laporanPerSiswa(eq(SEKOLAH_ID), eq(SISWA_ID), any(), any(), any()))
@@ -283,6 +300,9 @@ class LaporanExportKetahananTest {
         when(stok.barangMasuk(eq(SEKOLAH_ID), any(), any(), any())).thenReturn(List.of());
         when(stok.kartuStokItemLengkap(eq(SEKOLAH_ID), eq(MENU_ID)))
                 .thenReturn(new KartuStokItem(MENU_ID, "Nasi Goreng", "porsi", 0, List.of()));
+        // #498: tanpa data mutasi lintas menu → tetap berkas valid (bukan 500).
+        when(stok.mutasiStokLintasMenu(eq(SEKOLAH_ID), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(Page.empty());
 
         when(pembatalan.pembatalanKasir(eq(SEKOLAH_ID), any(), any(), any(), any(Pageable.class)))
                 .thenReturn(List.of());
@@ -333,6 +353,9 @@ class LaporanExportKetahananTest {
                 .thenReturn(new KartuStokItem(MENU_ID, null, null, 0,
                         List.of(new KartuStokItem.BarisMutasi(null, null, null, null, 0, 0,
                                 null, null, null, null, null))));
+        when(stok.mutasiStokLintasMenu(eq(SEKOLAH_ID), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(new PageImpl<>(List.of(new MutasiStokItem(null, null, null,
+                        null, null, 0, 0, null, null, null, null, null))));
 
         when(pembatalan.pembatalanKasir(eq(SEKOLAH_ID), any(), any(), any(), any(Pageable.class)))
                 .thenReturn(List.of(BarisPembatalanKasir.builder().build()));

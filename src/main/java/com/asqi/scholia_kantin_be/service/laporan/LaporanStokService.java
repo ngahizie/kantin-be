@@ -5,6 +5,7 @@ import com.asqi.scholia_kantin_be.dto.laporan.BarisBarangMasuk;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisKerugianStok;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisStok;
 import com.asqi.scholia_kantin_be.dto.laporan.KartuStokItem;
+import com.asqi.scholia_kantin_be.dto.laporan.MutasiStokItem;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanKerugianStok;
 import com.asqi.scholia_kantin_be.enums.JenisMutasiStok;
 import com.asqi.scholia_kantin_be.helper.JamKantin;
@@ -15,6 +16,7 @@ import com.asqi.scholia_kantin_be.model.RiwayatStok;
 import com.asqi.scholia_kantin_be.repository.katalog.KategoriMenuRepository;
 import com.asqi.scholia_kantin_be.repository.katalog.MenuRepository;
 import com.asqi.scholia_kantin_be.repository.stok.RiwayatStokRepository;
+import com.asqi.scholia_kantin_be.repository.stok.RiwayatStokSpesifikasi;
 import com.asqi.scholia_kantin_be.repository.stok.StokRepository;
 import com.asqi.scholia_kantin_be.repository.projection.AgregatKerugianStok;
 import com.asqi.scholia_kantin_be.repository.projection.BarisStokLaporan;
@@ -22,6 +24,8 @@ import com.asqi.scholia_kantin_be.service.stok.HppService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -304,6 +308,51 @@ public class LaporanStokService {
         } while (batch.size() == UKURAN_HALAMAN_EKSPOR_KARTU_STOK);
 
         return susunKartuStok(sekolahId, menu, mutasi);
+    }
+
+    /**
+     * Riwayat mutasi stok <b>lintas menu</b> untuk ekspor "Semua Menu" (issue #498).
+     *
+     * <p>Tenant-scoped dan berhalaman agar ekspor dapat mengalir per halaman tanpa
+     * menahan seluruh histori di heap. {@code menuId}/{@code dari}/{@code sampai}
+     * opsional; {@code null} berarti tanpa filter. Urutan stabil {@code id DESC}
+     * (terbaru dulu) sama dengan {@code GET /api/stok/riwayat}.
+     *
+     * @param sekolahId tenant pemanggil
+     * @param menuId    batasi ke satu menu bila tidak {@code null}
+     * @param dari      batas bawah waktu (inklusif) bila tidak {@code null}
+     * @param sampai    batas atas waktu (eksklusif) bila tidak {@code null}
+     * @param halaman   indeks halaman (0-based); negatif dinormalkan ke 0
+     * @param ukuran    jumlah baris per halaman; minimal 1
+     * @return satu halaman mutasi lintas menu beserta nama menu
+     */
+    @Transactional(readOnly = true)
+    public Page<MutasiStokItem> mutasiStokLintasMenu(Long sekolahId, Long menuId,
+                                                     OffsetDateTime dari, OffsetDateTime sampai,
+                                                     int halaman, int ukuran) {
+        Pageable pageable = PageRequest.of(Math.max(0, halaman), Math.max(1, ukuran),
+                Sort.by(Sort.Direction.DESC, "id"));
+        Page<RiwayatStok> page = mutasiStokRepo.findAll(
+                RiwayatStokSpesifikasi.filter(sekolahId, menuId, null, dari, sampai), pageable);
+        Map<Long, String> namaMenu = namaMenuPerId(sekolahId, page.getContent());
+        return page.map(m -> MutasiStokItem.dari(m, namaMenu.get(m.getMenuId())));
+    }
+
+    /**
+     * Peta {@code menuId → nama} untuk satu halaman mutasi — satu query batch
+     * (hindari N+1) dan hanya menu milik tenant pemanggil.
+     */
+    private Map<Long, String> namaMenuPerId(Long sekolahId, List<RiwayatStok> mutasi) {
+        Set<Long> menuIds = mutasi.stream()
+                .map(RiwayatStok::getMenuId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (menuIds.isEmpty()) {
+            return Map.of();
+        }
+        return menuRepo.findAllById(menuIds).stream()
+                .filter(m -> m.getSekolahId().equals(sekolahId))
+                .collect(Collectors.toMap(Menu::getId, Menu::getNama, (a, b) -> a));
     }
 
     /**

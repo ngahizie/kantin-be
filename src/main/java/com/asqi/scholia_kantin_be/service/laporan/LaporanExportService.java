@@ -8,6 +8,7 @@ import com.asqi.scholia_kantin_be.dto.laporan.BarisPenjualanKasir;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisPenjualan;
 import com.asqi.scholia_kantin_be.dto.laporan.BarisStok;
 import com.asqi.scholia_kantin_be.dto.laporan.KartuStokItem;
+import com.asqi.scholia_kantin_be.dto.laporan.MutasiStokItem;
 import com.asqi.scholia_kantin_be.dto.laporan.LaporanPerSiswa;
 import com.asqi.scholia_kantin_be.dto.laporan.LaporanRiwayatKeseluruhanItem;
 import com.asqi.scholia_kantin_be.dto.saldo.MutasiKoreksiItem;
@@ -127,6 +128,14 @@ public class LaporanExportService {
      */
     @Value("${kantin.laporan.ekspor-baris-maks:100000}")
     private int eksporBarisMaks = 100_000;
+
+    /**
+     * Ukuran halaman saat menjelajah mutasi stok lintas menu (ekspor
+     * {@code MUTASI_STOK}, issue #498). Lebih besar dari batas endpoint JSON
+     * (200) karena berkas audit harus memuat seluruh histori; tetap berhalaman
+     * agar memori tidak menahan seluruh hasil.
+     */
+    private static final int UKURAN_HALAMAN_EKSPOR_MUTASI = 500;
 
     private volatile Semaphore izinEkspor;
 
@@ -290,7 +299,10 @@ public class LaporanExportService {
         String label = null;
         try {
             pasangBatasWaktuEkspor();
-            label = labelPeriode(tanggal, dari, sampai);
+            label = (jenis == JenisLaporan.MUTASI_STOK
+                    && tanggal == null && dari == null && sampai == null)
+                    ? "Semua Periode"
+                    : labelPeriode(tanggal, dari, sampai);
             HasilEkspor hasil = switch (jenis) {
                 case PENJUALAN -> eksporPenjualan(sekolahId, tanggal, dari, sampai, label);
                 case PENJUALAN_ITEM -> eksporBarisPenjualan(sekolahId, tanggal, dari, sampai, label,
@@ -313,6 +325,7 @@ public class LaporanExportService {
                         penjualan.penjualanPerPetugas(sekolahId, tanggal, dari, sampai));
                 case PENJUALAN_KASIR -> eksporPenjualanKasir(sekolahId, tanggal, dari, sampai, label);
                 case KARTU_STOK -> eksporKartuStok(sekolahId, menuId, label);
+                case MUTASI_STOK -> eksporMutasiStok(sekolahId, menuId, tanggal, dari, sampai, label);
                 case SETORAN_TU -> eksporSetoran(sekolahId, tanggal, label);
                 case PER_SISWA -> eksporPerSiswa(sekolahId, siswaId, tanggal, dari, sampai, label);
                 case RIWAYAT_TRANSAKSI -> eksporRiwayatTransaksi(sekolahId, tanggal, dari, sampai);
@@ -566,6 +579,131 @@ public class LaporanExportService {
                     nvl(m.alasan()), nvl(m.aktorNama())));
         }
         return berkas(sekolahId, judul, label, header, baris);
+    }
+
+    /**
+     * Ekspor <b>mutasi stok lintas menu</b> ("Semua Menu") — pasangan
+     * {@code GET /api/stok/riwayat} (issue #498).
+     *
+     * <p>Tanpa {@code tanggal}/{@code dari}/{@code sampai} berarti <b>seluruh
+     * periode</b> (label "Semua Periode"), bukan "hari ini": halaman FE Mutasi
+     * Stok memuat riwayat umum tanpa filter waktu. Bila salah satu parameter
+     * diisi, rentang divalidasi lewat {@link LaporanHelper#rentang} (maksimal
+     * {@value LaporanHelper#MAKS_HARI} hari) dan label memakai rentang efektif.
+     *
+     * <p>Baris ditulis mengalir per halaman ({@link #UKURAN_HALAMAN_EKSPOR_MUTASI})
+     * agar histori besar tidak ditahan seluruhnya di heap; batas
+     * {@code kantin.laporan.ekspor-baris-maks} tetap berlaku.
+     *
+     * @param sekolahId tenant pemanggil
+     * @param menuId    filter menu opsional; {@code null} = lintas menu
+     * @param tgl       tanggal tunggal (opsional)
+     * @param dari      awal periode eksplisit (opsional)
+     * @param sampai    akhir periode eksplisit, eksklusif (opsional)
+     * @param label     label periode dari pemanggil (sudah "Semua Periode" bila tanpa filter)
+     * @return berkas .xlsx
+     */
+    private HasilEkspor eksporMutasiStok(Long sekolahId, Long menuId, LocalDate tgl,
+                                         OffsetDateTime dari, OffsetDateTime sampai, String label) {
+        OffsetDateTime awal = null;
+        OffsetDateTime akhir = null;
+        String labelEfektif = label;
+        if (tgl != null || dari != null || sampai != null) {
+            OffsetDateTime[] rentang = LaporanHelper.rentang(jam, tgl, dari, sampai);
+            awal = rentang[0];
+            akhir = rentang[1];
+            labelEfektif = labelPeriodeEfektif(awal, akhir);
+        }
+
+        List<String> header = List.of("Waktu", "Menu", "Jenis", "Arah", "Qty", "Stok Setelah",
+                "Modal Satuan", "Harga Beli/Unit", "Referensi", "Alasan", "Aktor");
+        return berkasMengalir(sekolahId, "Laporan Mutasi Stok", labelEfektif, header,
+                barisMutasiStok(sekolahId, menuId, awal, akhir));
+    }
+
+    /**
+     * Baris ekspor mutasi stok sebagai {@link Iterable} malas — halaman diambil
+     * saat penulis Excel memintanya, lalu dilepas setelah ditulis (pola
+     * {@code RIWAYAT_TRANSAKSI}, issue #488).
+     *
+     * <p>Satu kali pakai per iterasi (writer hanya melakukan satu lintasan).
+     * Melebihi {@code kantin.laporan.ekspor-baris-maks} melempar
+     * {@link InvalidOperationException} saat baris berikutnya diminta → 400
+     * "persempit periode", bukan berkas terpotong.
+     *
+     * @param sekolahId tenant pemanggil
+     * @param menuId    filter menu opsional
+     * @param awal      batas bawah rentang efektif (inklusif); {@code null} = tanpa batas
+     * @param akhir     batas atas rentang efektif (eksklusif); {@code null} = tanpa batas
+     * @return iterable baris siap tulis
+     * @throws InvalidOperationException saat jumlah baris melebihi batas ekspor
+     */
+    private Iterable<List<Object>> barisMutasiStok(Long sekolahId, Long menuId,
+                                                   OffsetDateTime awal, OffsetDateTime akhir) {
+        return () -> new Iterator<>() {
+            private int nomorHalaman;
+            private int jumlahBaris;
+            private Iterator<MutasiStokItem> isi = List.<MutasiStokItem>of().iterator();
+            private boolean selesai;
+
+            @Override
+            public boolean hasNext() {
+                if (isi.hasNext()) {
+                    return true;
+                }
+                if (selesai) {
+                    return false;
+                }
+                Page<MutasiStokItem> halaman = stok.mutasiStokLintasMenu(
+                        sekolahId, menuId, awal, akhir,
+                        nomorHalaman++, UKURAN_HALAMAN_EKSPOR_MUTASI);
+                List<MutasiStokItem> isiHalaman = halaman == null
+                        ? List.of() : halaman.getContent();
+                selesai = isiHalaman.size() < UKURAN_HALAMAN_EKSPOR_MUTASI;
+                isi = isiHalaman.iterator();
+                return isi.hasNext();
+            }
+
+            @Override
+            public List<Object> next() {
+                if (!hasNext()) {
+                    throw new NoSuchElementException();
+                }
+                if (++jumlahBaris > eksporBarisMaks) {
+                    throw new InvalidOperationException("Ekspor mutasi stok melebihi "
+                            + eksporBarisMaks + " baris. Persempit periode ekspor.");
+                }
+                return barisMutasi(isi.next());
+            }
+        };
+    }
+
+    /**
+     * Ubah satu mutasi lintas menu menjadi baris sel Excel (11 kolom).
+     *
+     * <p>Nama menu kosong → {@code "Menu #<id>"} (atau {@code "-"} bila id juga
+     * kosong); aktor kosong → {@code "Sistem"} (baris sistem/scheduler). Helper
+     * {@code baris(...)} toleran {@code null} agar field opsional tidak memicu
+     * NPE (#484).
+     *
+     * @param m baris mutasi stok
+     * @return baris siap tulis
+     */
+    private static List<Object> barisMutasi(MutasiStokItem m) {
+        String menu = (m.menuNama() != null && !m.menuNama().isBlank())
+                ? m.menuNama()
+                : (m.menuId() == null ? "-" : "Menu #" + m.menuId());
+        String aktor = (m.aktorNama() == null || m.aktorNama().isBlank())
+                ? "Sistem"
+                : m.aktorNama();
+        return baris(
+                m.waktu() == null ? "" : FMT.format(m.waktu()),
+                menu,
+                LabelLaporan.dari(m.jenis()),
+                LabelLaporan.dari(m.arah()),
+                m.qty(), m.stokSetelah(), nvl(m.hppSnapshot()),
+                nvl(m.hargaBeliSatuan()), nvl(m.referensiId()),
+                nvl(m.alasan()), aktor);
     }
 
     private HasilEkspor eksporPembatalan(Long sekolahId, LocalDate tgl, OffsetDateTime dari,

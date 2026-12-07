@@ -33,6 +33,17 @@ public enum JenisLaporan {
     PENJUALAN_KASIR,
     /** Kartu stok per item — riwayat mutasi satu menu + saldo berjalan (PRD §9.5). */
     KARTU_STOK,
+    /**
+     * Riwayat mutasi stok <b>lintas menu</b> ("Semua Menu") — pasangan ekspor dari
+     * endpoint data {@code GET /api/stok/riwayat} (issue #498).
+     *
+     * <p>Berbeda dari {@link #KARTU_STOK} yang wajib {@code menuId}: jenis ini boleh
+     * diekspor tanpa filter menu (seluruh riwayat tenant) atau dengan {@code menuId}
+     * opsional. Tanpa {@code tanggal}/{@code dari}/{@code sampai} berarti
+     * <b>seluruh periode</b>, bukan "hari ini". Dipakai halaman FE Mutasi Stok agar
+     * berkas {@code .xlsx} dihasilkan BE (keputusan #450), bukan di browser.
+     */
+    MUTASI_STOK,
     /** Setoran kas TU — rekap top-up tunai per petugas per hari + selisih (PRD §9.5). */
     SETORAN_TU,
     /** Per siswa — riwayat lengkap satu subjek (SISWA) (PRD §9.5). */

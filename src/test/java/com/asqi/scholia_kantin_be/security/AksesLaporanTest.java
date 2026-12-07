@@ -118,9 +118,9 @@ class AksesLaporanTest {
                 .containsExactlyInAnyOrder(AktorKantin.TU_SEKOLAH, AktorKantin.ADMIN_SEKOLAH,
                         AktorKantin.KEPSEK);
 
-        // §9.5: stok, kartu stok, barang masuk — hanya Pengelola & Bendahara.
+        // §9.5: stok, kartu stok, mutasi stok, barang masuk — hanya Pengelola & Bendahara.
         for (JenisLaporan jenis : List.of(JenisLaporan.STOK, JenisLaporan.KARTU_STOK,
-                JenisLaporan.BARANG_MASUK)) {
+                JenisLaporan.MUTASI_STOK, JenisLaporan.BARANG_MASUK)) {
             assertThat(AksesLaporan.peran(jenis)).as("%s: Pengelola & Bendahara saja", jenis)
                     .containsExactlyInAnyOrder(AktorKantin.TU_SEKOLAH,
                             AktorKantin.PENGELOLA_KANTIN);
@@ -224,6 +224,21 @@ class AksesLaporanTest {
                     .as("daftar harus tak bermutasi")
                     .isInstanceOf(UnsupportedOperationException.class);
         }
+    }
+
+    @Test
+    @DisplayName("#498: MUTASI_STOK (ekspor lintas menu) mengikuti kelompok STOK")
+    void mutasiStokMengikutiKelompokStok() {
+        assertThat(AksesLaporan.peran(JenisLaporan.MUTASI_STOK))
+                .as("MUTASI_STOK: Pengelola & Bendahara, sama dengan STOK/KARTU_STOK")
+                .containsExactlyInAnyOrderElementsOf(AksesLaporan.peran(JenisLaporan.KARTU_STOK));
+        for (AktorKantin peran : AktorKantin.values()) {
+            assertThat(AksesLaporan.boleh(JenisLaporan.MUTASI_STOK, peran))
+                    .as("MUTASI_STOK untuk %s", peran)
+                    .isEqualTo(AksesLaporan.boleh(JenisLaporan.STOK, peran));
+        }
+        assertThat(AksesLaporan.boleh(JenisLaporan.MUTASI_STOK, AktorKantin.ADMIN_SEKOLAH)).isFalse();
+        assertThat(AksesLaporan.boleh(JenisLaporan.MUTASI_STOK, AktorKantin.PETUGAS_KANTIN)).isFalse();
     }
 
     @Test
