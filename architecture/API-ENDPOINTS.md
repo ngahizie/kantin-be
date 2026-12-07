@@ -203,15 +203,17 @@
 | `GET` | `/api/laporan/kartu-stok/{menuId}` | TU, pengelola | **Kartu stok per item** (#118): riwayat mutasi satu menu + saldo berjalan. Query: `batas?` |
 | `GET` | `/api/laporan/ekspor` | TU, admin, pengelola, kepsek | Unduh **Excel `.xlsx`** (bukan JSON). Query: `jenis` ∈ `JenisLaporan`, `tanggal`/`dari`/`sampai`, `menuId` (wajib untuk KARTU_STOK; kosong → 400), `subjekTipe?`/`subjekId` (PER_SISWA). **Hak akses per `jenis` ditegakkan lewat `AksesLaporan` — sama dengan endpoint data JSON** (SEC-04, #391): di luar peran laporan asal → **403**, mis. `ADMIN_SEKOLAH` pada `KERUGIAN_STOK`/`STOK`/`KARTU_STOK`/`BARANG_MASUK`/`SETORAN_TU`, atau `KEPSEK` pada `STOK`/`BARANG_MASUK`/`SETORAN_TU`/`KARTU_STOK`/`PEMBATALAN`/`PER_SISWA`. **Isi sel memakai label bahasa manusia**, bukan nama enum/kode sistem — mis. `Barang Masuk`, `Sukses`, `Cocok`, `Debit (Keluar)` — diterjemahkan `LabelLaporan` di lapis ekspor saja; JSON API tidak berubah (#486) |
 
-> **`JenisLaporan` (16 jenis ekspor):** `PENJUALAN`, `PENJUALAN_ITEM`,
+> **`JenisLaporan` (17 jenis ekspor):** `PENJUALAN`, `PENJUALAN_ITEM`,
 > `PENJUALAN_KATEGORI`, `SALDO_MENGENDAP`, `REKONSILIASI`, `STOK`,
 > `KERUGIAN_STOK`, `BARANG_MASUK`, `PEMBATALAN`,
 > `PENJUALAN_TITIK`, `PENJUALAN_PETUGAS`, `PENJUALAN_KASIR`, `KARTU_STOK`,
-> `SETORAN_TU`, `PER_SISWA`, `RIWAYAT_TRANSAKSI`.
+> `SETORAN_TU`, `PER_SISWA`, `RIWAYAT_TRANSAKSI`, `KOREKSI_SALDO`.
+> `KOREKSI_SALDO` = penyesuaian/koreksi saldo bendahara, filter `tanggal`/`siswaId`
+> sama seperti `GET /api/saldo/koreksi`; `tanggal` kosong = semua periode (#494).
 > Kepsek hanya boleh mengekspor: `PENJUALAN`, `PENJUALAN_ITEM`,
 > `PENJUALAN_KATEGORI`, `PENJUALAN_TITIK`, `PENJUALAN_PETUGAS`,
 > `PENJUALAN_KASIR`, `SALDO_MENGENDAP`, `REKONSILIASI`, `KERUGIAN_STOK`,
-> `RIWAYAT_TRANSAKSI`.
+> `RIWAYAT_TRANSAKSI`, `KOREKSI_SALDO`.
 
 > **Batas baris ekspor `RIWAYAT_TRANSAKSI` (issue #488).** Ekspor ini mengalir
 > (`SXSSFWorkbook`, halaman query 200 baris) dan tidak lagi menahan seluruh baris
@@ -374,7 +376,7 @@
 
 | Modul | Endpoint (rencana) | Blocker |
 |---|---|---|
-| ~~Laporan ekspor PDF~~ | **Tidak diperlukan** — PRD §9.5 hanya meminta ekspor **Excel `.xlsx`**, dan itu sudah ada (`GET /api/laporan/ekspor`, 16 jenis `JenisLaporan`). Q3 & Q5 sudah terjawab (tidak terkait PDF) | — |
+| ~~Laporan ekspor PDF~~ | **Tidak diperlukan** — PRD §9.5 hanya meminta ekspor **Excel `.xlsx`**, dan itu sudah ada (`GET /api/laporan/ekspor`, 17 jenis `JenisLaporan`). Q3 & Q5 sudah terjawab (tidak terkait PDF) | — |
 | Aktivasi & fee | toggle modul, fee platform | status dibaca (#42); **toggle tetap milik internal-be** (Q6) — bukan tugas kantin-be |
 | Top-up online | handler webhook **sudah ada** (`POST /api/webhook/{sumber}`); sisa = **aktivasi adapter/kredensial callback-be** | Q4 — kontrak isi permintaan (OPEN-QUESTIONS) |
 

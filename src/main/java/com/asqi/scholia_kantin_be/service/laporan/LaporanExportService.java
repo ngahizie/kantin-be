@@ -10,7 +10,10 @@ import com.asqi.scholia_kantin_be.dto.laporan.BarisStok;
 import com.asqi.scholia_kantin_be.dto.laporan.KartuStokItem;
 import com.asqi.scholia_kantin_be.dto.laporan.LaporanPerSiswa;
 import com.asqi.scholia_kantin_be.dto.laporan.LaporanRiwayatKeseluruhanItem;
+import com.asqi.scholia_kantin_be.dto.saldo.MutasiKoreksiItem;
+import com.asqi.scholia_kantin_be.dto.umum.HalamanResponse;
 import com.asqi.scholia_kantin_be.dto.umum.RekapSetoranItem;
+import com.asqi.scholia_kantin_be.service.saldo.SaldoOperasiService;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanPenjualan;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanRekonsiliasi;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanSaldoMengendap;
@@ -83,6 +86,13 @@ public class LaporanExportService {
     private final ExcelWriter excel;
     private final JamKantin jam;
     private final JdbcTemplate jdbc;
+
+    /**
+     * Opsional: hanya dipakai ekspor {@code KOREKSI_SALDO} (issue #494).
+     * Disuntik lewat setter supaya konstruktor yang sudah dipakai unit test
+     * laporan lain tidak berubah.
+     */
+    private SaldoOperasiService saldoOperasi;
 
     /**
      * Batas {@code statement_timeout} khusus transaksi ekspor (durasi, issue #452).
@@ -306,6 +316,7 @@ public class LaporanExportService {
                 case SETORAN_TU -> eksporSetoran(sekolahId, tanggal, label);
                 case PER_SISWA -> eksporPerSiswa(sekolahId, siswaId, tanggal, dari, sampai, label);
                 case RIWAYAT_TRANSAKSI -> eksporRiwayatTransaksi(sekolahId, tanggal, dari, sampai);
+                case KOREKSI_SALDO -> eksporKoreksiSaldo(sekolahId, tanggal, siswaId, label);
             };
             catatAuditEkspor(sekolahId, jenis, label, hasil.namaBerkas());
             return hasil;
@@ -904,6 +915,61 @@ public class LaporanExportService {
     private HasilEkspor berkas(String judul, String label, List<String> header,
                                List<List<Object>> baris) {
         return berkas(null, judul, label, header, baris);
+    }
+
+    /** Setter opsional — dipakai Spring dan unit test ekspor koreksi saldo (#494). */
+    @Autowired(required = false)
+    public void setSaldoOperasi(SaldoOperasiService saldoOperasi) {
+        this.saldoOperasi = saldoOperasi;
+    }
+
+    /**
+     * Ekspor <b>penyesuaian/koreksi saldo bendahara</b> (PRD §9.2, issue #494) —
+     * pasangan ekspor {@code GET /api/saldo/koreksi}.
+     *
+     * <p>Filter mengikuti endpoint JSON: {@code tanggal} opsional (kosong =
+     * semua periode) dan {@code siswaId} opsional. Data diambil per halaman
+     * (maks {@link UkuranHalaman#UKURAN_MAKS}) agar ekspor tidak terpotong
+     * batas satu query — pola yang sama dengan laporan lain (#375/#397).
+     *
+     * <p>Arah mutasi ditulis lewat {@link LabelLaporan} ("Kredit (Masuk)" /
+     * "Debit (Keluar)"), bukan nama enum (#486).
+     */
+    private HasilEkspor eksporKoreksiSaldo(Long sekolahId, LocalDate tanggal, Long siswaId, String label) {
+        if (saldoOperasi == null) {
+            throw new InvalidOperationException(
+                    "Ekspor koreksi saldo belum tersedia pada konteks ini.");
+        }
+        List<MutasiKoreksiItem> data = new ArrayList<>();
+        int nomorHalaman = 0;
+        HalamanResponse<MutasiKoreksiItem> halaman;
+        do {
+            halaman = saldoOperasi.daftarKoreksi(sekolahId, tanggal, siswaId, nomorHalaman,
+                    UkuranHalaman.UKURAN_MAKS);
+            if (halaman != null && halaman.getItems() != null) {
+                data.addAll(halaman.getItems());
+            }
+            nomorHalaman++;
+        } while (halaman != null && nomorHalaman < halaman.getTotalHalaman());
+
+        List<String> header = List.of("Waktu", "Ref ID", "Siswa ID", "Arah", "Nominal",
+                "Saldo Sebelum", "Saldo Setelah", "Alasan", "Bendahara ID");
+        List<List<Object>> baris = new ArrayList<>();
+        for (MutasiKoreksiItem b : data) {
+            baris.add(baris(
+                    b.getWaktu() == null ? "" : FMT.format(b.getWaktu()),
+                    nvl(b.getReferensiId()),
+                    nvl(b.getSiswaId()),
+                    LabelLaporan.dari(b.getArah()),
+                    b.getNominal(),
+                    b.getSaldoSebelum(),
+                    b.getSaldoSetelah(),
+                    nvl(b.getKeterangan()),
+                    nvl(b.getAktorId())));
+        }
+        // Tanggal kosong = seluruh periode (sama seperti endpoint data).
+        String labelEfektif = tanggal == null ? "Semua Periode" : label;
+        return berkas(sekolahId, "Laporan Penyesuaian Saldo", labelEfektif, header, baris);
     }
 
     private String labelPeriode(LocalDate tanggal, OffsetDateTime dari, OffsetDateTime sampai) {

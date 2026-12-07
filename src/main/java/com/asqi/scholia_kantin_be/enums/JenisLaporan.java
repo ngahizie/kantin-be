@@ -46,5 +46,14 @@ public enum JenisLaporan {
      * <p>Dipakai halaman FE "Riwayat Transaksi" agar berkas `.xlsx` dihasilkan
      * BE, bukan lagi `exceljs` di browser (keputusan #450).
      */
-    RIWAYAT_TRANSAKSI
+    RIWAYAT_TRANSAKSI,
+
+    /**
+     * Penyesuaian / koreksi saldo oleh bendahara (PRD §9.2) — pasangan ekspor
+     * endpoint data {@code GET /api/saldo/koreksi} (issue #494).
+     *
+     * <p>Dipakai halaman FE {@code /saldo/koreksi} agar tombol Ekspor Excel
+     * memakai BE, bukan {@code exceljs} di browser (keputusan #450).
+     */
+    KOREKSI_SALDO
 }
