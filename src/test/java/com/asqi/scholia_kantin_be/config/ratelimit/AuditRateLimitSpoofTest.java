@@ -22,7 +22,7 @@ import static org.mockito.Mockito.when;
  * <p>Filter memakai entri <b>paling kiri</b> {@code X-Forwarded-For} sebagai
  * kunci. Header itu dikendalikan klien, jadi penyerang dapat memutar nilainya
  * tiap request untuk mendapat ember (bucket) baru → <b>rate limit terlewati</b>
- * pada endpoint publik (mis. {@code /api/webhook/**}).
+ * pada endpoint publik (mis. {@code /api/v1/auth/login}).
  *
  * <p>Perilaku aman: pakai {@code request.getRemoteAddr()} (atau entri paling
  * kanan / hanya header dari proxy tepercaya) sebagai kunci.
@@ -52,7 +52,7 @@ class AuditRateLimitSpoofTest {
         when(limiter.periksa(anyString(), anyString(), anyInt()))
                 .thenReturn(new RateLimiterRedis.Hasil(true, 1, 600));
 
-        MockHttpServletRequest r = new MockHttpServletRequest("POST", "/api/webhook/kartu");
+        MockHttpServletRequest r = new MockHttpServletRequest("POST", "/api/v1/auth/login");
         r.setRemoteAddr("10.0.0.9");                 // IP asli (yang dilihat server)
         r.addHeader("X-Forwarded-For", "1.2.3.4");   // dikendalikan klien
 

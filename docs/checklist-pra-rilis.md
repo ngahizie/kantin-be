@@ -1,6 +1,6 @@
 # ✅ Checklist Pra-Rilis Produksi — kantin-be
 
-> Issue: **#173** · Referensi: PRD §8.2 & §11.10 · `architecture/SECURITY.md` §5.1 & §7
+> Issue: **#173** · Referensi: PRD §8.2 & §11.10 · `architecture/SECURITY.md` §5 & §7
 >
 > **Tujuan:** memastikan **tidak ada rahasia / konfigurasi / env yang terlewat**
 > saat rilis produksi — item-item ini konfigurasi, bukan kode, jadi mudah
@@ -43,10 +43,10 @@ Keterangan penanda:
 openssl rand -base64 48    # ≥ 32 byte entropi, cukup untuk HMAC-SHA256
 ```
 
-- [ ] `KANTIN_WEBHOOK_SECRET` terisi — acak ≥ 32 byte. Kosong ⇒ `/api/webhook/**` **503**
-- [ ] `KANTIN_INTERNAL_SECRET` terisi — acak ≥ 32 byte, **BEDA** dari webhook. Kosong ⇒ `/api/internal/**` **503**
+- [ ] `KANTIN_INTERNAL_SECRET` terisi — acak ≥ 32 byte, **BEDA** dari rahasia layanan lain. Kosong ⇒ `/api/internal/**` **503**
+      (`KANTIN_WEBHOOK_*` sudah dihapus bersama endpoint webhook, issue #489 — tidak perlu diisi.)
 - [ ] `KANTIN_INTERNAL_ENABLED=true` bila admin-be memakai endpoint internal
-- [ ] `KANTIN_WEBHOOK_SECRET_PREVIOUS` / `KANTIN_INTERNAL_SECRET_PREVIOUS` **kosong** pada deploy normal ✅
+- [ ] `KANTIN_INTERNAL_SECRET_PREVIOUS` **kosong** pada deploy normal ✅
       Diisi **hanya** selama rotasi (prosedur §B.2), lalu dikosongkan lagi.
       Selama minimal satu rahasia (utama **atau** previous) terisi, verifikasi tetap berjalan;
       endpoint balas **503** hanya bila **keduanya** kosong.
@@ -69,7 +69,7 @@ rahasia utama **atau** rahasia sebelumnya. Urutan langkah **tidak boleh dibalik*
    (Belum ada perubahan perilaku — hanya menyiapkan slot.)
 2. Ganti rahasia **utama** dengan nilai baru (`openssl rand -base64 48`); `*_SECRET_PREVIOUS`
    tetap berisi nilai lama. Deploy. → Pengirim lama **masih diterima**, pengirim baru juga.
-3. Perbarui semua pemanggil (callback-be/SKOOLIA untuk webhook, admin-be untuk internal) ke
+3. Perbarui semua pemanggil (admin-be untuk endpoint internal) ke
    rahasia baru; pastikan tidak ada lagi signature yang hanya cocok lewat rahasia lama
    (pantau tidak ada 401 / semua event masuk normal).
 4. **Kosongkan `*_SECRET_PREVIOUS`**, lalu deploy. → Hanya rahasia baru yang diterima.
@@ -87,20 +87,16 @@ rahasia utama **atau** rahasia sebelumnya. Urutan langkah **tidak boleh dibalik*
 | Hal | Perilaku nyata |
 |---|---|
 | `kantin.cors.allowed-origins` | Daftar origin **eksplisit** dipisah koma. Default dev `http://localhost:5173,http://localhost:3000` — **wajib diganti** di produksi. |
-| Allowlist IP webhook/internal | **Kosong = allow-all** — `IpAllowlist.kosong()` membuat pemeriksaan **dilewati sepenuhnya**. Mengosongkan adalah **pilihan sadar**, bukan lupa mengisi. |
+| Allowlist IP internal | **Kosong = allow-all** — `IpAllowlist.kosong()` membuat pemeriksaan **dilewati sepenuhnya**. Mengosongkan adalah **pilihan sadar**, bukan lupa mengisi. |
 | `X-Forwarded-For` | **Hanya** dipercaya bila koneksi datang dari IP di `*-trusted-proxies`; selain itu `remoteAddr` dipakai apa adanya (anti-spoof). |
 
 - [ ] `KANTIN_CORS_ORIGINS` = origin FE produksi, **eksplisit**, **HTTPS**, **TANPA `*`**
       dan tanpa `localhost` ✅ → nilai: `______________________`
       (bila lebih dari satu, pisah koma; wildcard tidak diizinkan saat kredensial aktif)
-- [x] `KANTIN_WEBHOOK_ALLOWED_IPS` — **keputusan: kosong (allow-all)** ✅
-      Kontrol utama webhook adalah **HMAC signature + timestamp + idempotency**, bukan
-      allowlist. Isi **hanya** bila IP callback-be terbukti benar-benar tetap; allowlist
-      yang salah justru memblokir top-up. Catat pilihan ini agar tidak dikira terlewat.
 - [x] `KANTIN_INTERNAL_ALLOWED_IPS` — **keputusan: kosong (allow-all)** ✅
-      Sama seperti webhook: signature internal tetap kontrol utama; allowlist bersifat
+      Signature internal tetap kontrol utama; allowlist bersifat
       defense-in-depth **opsional**.
-- [x] `KANTIN_WEBHOOK_TRUSTED_PROXIES` / `KANTIN_INTERNAL_TRUSTED_PROXIES` /
+- [x] `KANTIN_INTERNAL_TRUSTED_PROXIES` /
       `KANTIN_RATE_LIMIT_TRUSTED_PROXIES` — **wajib diisi bila** ada reverse proxy/LB;
       bila **tidak ada** proxy, **biarkan kosong** (jangan isi `*`) ✅
       Alasan: bila ada proxy tetapi daftar ini kosong, seluruh request terlihat berasal dari
@@ -213,7 +209,7 @@ request **429** ⇒ kantin berhenti melayani.
 
 - [ ] Login admin/TU berhasil
 - [ ] Tap kartu kasir berhasil (SLO p95 ≤ 1 dtk — `docs/uji-beban-tap.md`)
-- [ ] Webhook top-up online terverifikasi **E2E** dengan secret produksi 🟠 (#164)
+- [ ] ~~Webhook top-up online terverifikasi E2E~~ — **N/A**: endpoint webhook dihapus di skema v2 (issue #489)
 - [ ] Endpoint internal (admin-be cek UID Kartu Tamu) berhasil dengan signature sah
 
 ## H. Sign-off
@@ -229,7 +225,7 @@ request **429** ⇒ kantin berhenti melayani.
 > lengkapi item 🟠 saat kredensial tersedia.
 >
 > **Keputusan lingkungan (🟡 → ✅, tinjauan 2026-10-30)** — CORS origin eksplisit,
-> allowlist webhook/internal kosong (allow-all), `trusted-proxies` hanya bila ada
+> allowlist internal kosong (allow-all), `trusted-proxies` hanya bila ada
 > reverse proxy, dan postur rate limit **gagal-terbuka** untuk pilot — dirinci beserta
 > alasannya di **issue #274**. Nilai literal (domain FE, IP, daftar proxy) tetap
 > diisi di tiket deploy.

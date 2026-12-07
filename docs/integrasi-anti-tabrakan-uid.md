@@ -42,7 +42,7 @@ Header:
   X-Internal-Signature: sha256=<hex HMAC-SHA256(rahasia, timestamp + "." + body)>
 ```
 
-- **Rahasia:** `KANTIN_INTERNAL_SECRET` (terpisah dari `KANTIN_WEBHOOK_SECRET`).
+- **Rahasia:** `KANTIN_INTERNAL_SECRET` (rahasia khusus endpoint internal, terpisah dari rahasia layanan lain).
 - **Anti-replay:** timestamp di luar `±kantin.internal.tolerance-seconds` (default 300s) → **401**.
 - **Gagal-tertutup:** rahasia kosong / endpoint dinonaktifkan → **503**.
 - **Allowlist IP** opsional (`kantin.internal.allowed-ips`).

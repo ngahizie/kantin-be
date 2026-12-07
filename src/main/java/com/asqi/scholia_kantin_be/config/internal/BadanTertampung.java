@@ -1,4 +1,4 @@
-package com.asqi.scholia_kantin_be.config.webhook;
+package com.asqi.scholia_kantin_be.config.internal;
 
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletInputStream;

@@ -7,13 +7,14 @@ import java.util.List;
 /**
  * Penentuan alamat IP klien dari sebuah request HTTP.
  *
- * <p><b>Anti-spoof (audit keamanan B33/B34):</b> {@code X-Forwarded-For} hanya
+ * <p><b>Anti-spoof (audit keamanan B33):</b> {@code X-Forwarded-For} hanya
  * dipercaya bila koneksi datang dari proxy tepercaya yang dikonfigurasi. Tanpa
  * itu, header XFF dikendalikan klien dan bisa diputar untuk mengelabui rate limit
- * maupun allowlist IP webhook — jadi kita pakai {@code remoteAddr} apa adanya.
+ * maupun allowlist IP endpoint mesin-ke-mesin — jadi kita pakai
+ * {@code remoteAddr} apa adanya.
  *
  * <p>Dipakai bersama oleh {@code RateLimitFilter} dan
- * {@code WebhookSignatureFilter} agar aturan tidak berbeda antar lapisan.
+ * {@code InternalSignatureFilter} agar aturan tidak berbeda antar lapisan.
  */
 public final class AlamatKlien {
 

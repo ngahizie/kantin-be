@@ -294,6 +294,13 @@ Integration**. Semua sudah ditindaklanjuti kecuali yang ditandai menunggu.
 
 ## B34 — (audit keamanan) Endpoint webhook `permitAll` tanpa verifikasi signature
 
+> ⚠️ **CATATAN HISTORIS — sudah tidak berlaku.** Seluruh jalur webhook masuk
+> (`/api/webhook/**`, `WebhookController`, `WebhookSignatureFilter`,
+> `WebhookProperties`, `KANTIN_WEBHOOK_*`, tabel `webhook_event`) **dihapus di
+> skema v2** (issue #489). Entri ini dipertahankan sebagai catatan pelajaran;
+> kelas & tes yang disebut di bawah **tidak ada lagi** di kode. Keadaan terkini:
+> `architecture/SECURITY.md` §5.1 dan `architecture/INTEGRATIONS.md` §5.
+
 - **Konteks:** `WebSecurityConfig` membuka `/api/webhook/**` dengan `permitAll` (agar SKOOLIA bisa memanggil tanpa token user), tetapi **belum ada** controller yang menanganinya. Celah ini menjadi **nyata** begitu webhook diimplementasikan: `permitAll` berarti tanpa autentikasi apa pun, sehingga siapa pun bisa memalsukan event (mis. memalsukan pembayaran/saldo). PR #6 (B33) menyisakan temuan ini sebagai pekerjaan lanjutan.
 - **Perbaikan (gagal-tertutup, berlapis):**
   1. **Verifikasi HMAC-SHA256 wajib.** `WebhookSignatureFilter` menolak setiap request `/api/webhook/**` tanpa tanda tangan sah. Skema: `signature = hex(HMAC-SHA256(rahasia, timestamp + "." + badan_mentah))` — timestamp ikut ditandatangani agar tak bisa digeser. Perbandingan **konstan-waktu** (`MessageDigest.isEqual`) untuk mencegah timing attack.

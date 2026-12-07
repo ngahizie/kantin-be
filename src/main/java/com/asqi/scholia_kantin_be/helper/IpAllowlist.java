@@ -8,8 +8,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Daftar izin (allowlist) alamat IP / rentang CIDR untuk webhook
- * (SECURITY.md §5, BUGS-DITEMUKAN B34).
+ * Daftar izin (allowlist) alamat IP / rentang CIDR untuk endpoint mesin-ke-mesin
+ * (internal; pola yang dulu dipakai webhook — lihat SECURITY.md §5 dan
+ * docs/integrasi-anti-tabrakan-uid.md).
  *
  * <p>Mendukung alamat IPv4, IPv6, dan CIDR ({@code 10.0.0.0/8}). Daftar kosong
  * berarti <b>tidak membatasi</b> — verifikasi signature tetap menjadi kontrol

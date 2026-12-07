@@ -25,7 +25,7 @@ FASE 3  Auth & Tenant       →  JWT RS256, TenantContext, SekolahGuard, RBAC  �
 FASE 4  Ledger Inti         →  saldo_ledger, mutasi_stok, locking, test      ✅ selesai
 FASE 5  Katalog & Stok/HPP  →  menu, kategori, barang masuk, opname          ✅ selesai
 FASE 6  Kasir (tap/refund)    →  validasi 6 tahap, transaksi, sesi, tutup      ✅ selesai (lookup kartu: fallback/demo)
-FASE 7  Saldo & Kartu Tamu  →  top-up tunai, refund, limit, blokir, kartu    ✅ selesai (topup online: webhook siap)
+FASE 7  Saldo & Kartu Tamu  →  top-up tunai, refund, limit, blokir, kartu    ✅ selesai (topup online: belum ada endpoint, #489)
 FASE 8  Integrasi & Laporan →  BukuKasClient, notifikasi, laporan Excel      🟡 laporan ✅; adapter REST ✅ (#160); kredensial ⏳ (#164)
 FASE 9  Aktivasi & Fee      →  toggle modul, fee platform                    🟡 status dibaca; toggle milik internal-be (#164)
 FASE 10 Hardening & UAT     →  audit, performa, keamanan, DoD                🟡 CI/metrics ✅; proteksi branch ✅ (#171, main-only); SLO tap ✅ (#172, cold-start #180); UAT ✅ (#174)
@@ -55,7 +55,7 @@ endpoint/kunci produksi; jalur demo tersedia. Menunggu kredensial/kontrak tim SK
 | Stok opname | §7.3 | `service/stok` | `stok_opname`, `penyesuaian_stok` | alasan wajib |
 | HPP | §7.4 | `service/kasir` (HppService) | — | rata-rata tertimbang |
 | Top-up tunai | §9.2 | `service/saldo` | `topup`, `setoran_tu` | + bukti bernomor |
-| Top-up online (webhook) | §8.2 | `service/webhook`, `service/saldo` | `webhook_event` | HMAC + idempoten per `refId` PG |
+| Top-up online | §8.2 | `service/saldo` | — | metode idempoten per `refId` PG siap; **belum ada endpoint** (webhook dihapus, #489) |
 | Refund/pindah | §9.3 | `service/saldo` | `refund`, `pindah-saldo` | + audit; saldo→0 |
 | Koreksi | §9.2 | `service/saldo` | mutasi pembalik | + audit |
 | Kartu Tamu | §9.4 | `service/kartu` | `kartu_tamu` | saldo ikut nomor |

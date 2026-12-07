@@ -39,9 +39,10 @@ import java.time.Duration;
  * {@code aktif=false} ({@code diketahui=true}).
  *
  * <p><b>Scope:</b> hanya {@code /api/**} yang terautentikasi &amp; ber-tenant.
- * Dikecualikan: webhook (publik, bukan tenant), preflight CORS, health/actuator,
- * dan endpoint diagnostik {@code /api/pengaturan-kantin/aktivasi-modul} agar
- * status tetap bisa dibaca walau modul nonaktif.
+ * Dikecualikan: preflight CORS, health/actuator, login dev, dan endpoint
+ * diagnostik {@code /api/pengaturan-kantin/aktivasi-modul} agar status tetap
+ * bisa dibaca walau modul nonaktif. Jalur webhook masuk sudah dihapus di skema
+ * v2, jadi tidak ada pengecualian untuknya (issue #489).
  *
  * <p>Dijalankan <b>setelah</b> {@code JwtAuthTokenFilter} agar {@link TenantContext}
  * sudah terisi.
@@ -119,12 +120,11 @@ public class AktivasiModulFilter extends OncePerRequestFilter {
         if (!path.startsWith("/api/")) {
             return true;
         }
-        // Webhook publik (HMAC, bukan tenant) & login dev.
-        if (path.startsWith("/api/webhook") || path.startsWith("/api/v1/auth/login")) {
-            return true;
-        }
-        // Diagnostik: tetap boleh dibaca walau modul nonaktif.
-        return path.startsWith("/api/pengaturan-kantin/aktivasi-modul");
+        // Login dev (pra-autentikasi) & diagnostik aktivasi dibiarkan lewat.
+        // /api/webhook/** sudah dihapus di skema v2 → tidak ada pengecualian
+        // untuknya (issue #489), jadi jalur itu ikut difilter bila muncul lagi.
+        return path.startsWith("/api/v1/auth/login")
+                || path.startsWith("/api/pengaturan-kantin/aktivasi-modul");
     }
 
     /**

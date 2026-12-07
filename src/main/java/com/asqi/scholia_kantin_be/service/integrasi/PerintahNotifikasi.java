@@ -45,7 +45,7 @@ public class PerintahNotifikasi {
     /** Ringkasan teks siap tampil (mis. "Budi belanja Rp8.000 di Kantin: ..."). */
     private final String ringkasan;
 
-    /** Pelaku (petugas/bendahara); {@code null} untuk aksi sistem (webhook). */
+    /** Pelaku (petugas/bendahara); {@code null} untuk aksi sistem (scheduler/integrasi). */
     private final Long aktorId;
 
     /** Waktu peristiwa menurut zona sekolah (boleh {@code null}). */

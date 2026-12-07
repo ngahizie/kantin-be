@@ -7,7 +7,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Uji allowlist IP/CIDR webhook (SECURITY.md §5). */
+/** Uji allowlist IP/CIDR endpoint mesin-ke-mesin (SECURITY.md §7). */
 @DisplayName("IpAllowlist — IP & CIDR")
 class IpAllowlistTest {
 

@@ -43,7 +43,7 @@ endpoint di kode tidak diterjemahkan** — kolom kanan hanya untuk memetakan kem
 |---|---|
 | **gagal-terbuka** | *fail-open* — dependensi bermasalah ⇒ layanan tetap jalan (mis. rate limit dilewati). Config: `KANTIN_RATE_LIMIT_FAIL_CLOSED=false`. |
 | **gagal-tertutup** | *fail-closed* — dependensi bermasalah ⇒ permintaan ditolak (401/503). |
-| **isi permintaan** | *payload* — badan data yang dikirim pada request webhook/API. |
+| **isi permintaan** | *payload* — badan data yang dikirim pada request API. |
 | **pembungkus** | *wrapper* — skrip/kelas yang membungkus perintah lain (mis. `mvnw`). |
 | **sebisanya** | *best-effort* — dicoba, tetapi kegagalannya tidak membatalkan proses utama. |
 | **ditulis langsung di kode** | *hard-coded* — nilai tetap di kode, bukan dari konfigurasi/environment. |

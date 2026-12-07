@@ -303,6 +303,7 @@
 > beserta `WebhookSignatureFilter` dan konfigurasi `kantin.webhook.*` sudah
 > tidak ada; notifikasi keluar kini lewat `NotifikasiPort` (`service/integrasi`).
 > Baris endpoint webhook dihapus dari dokumen ini agar `ApiEndpointsDocTest` tetap sinkron.
+> Endpoint pengganti untuk top-up online dilacak terpisah di **#496**.
 
 ## 13. Endpoint Internal (mesin-ke-mesin) — `/api/internal`
 
