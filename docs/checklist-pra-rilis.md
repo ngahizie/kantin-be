@@ -1,6 +1,6 @@
 # ✅ Checklist Pra-Rilis Produksi — kantin-be
 
-> Issue: **#173** · Referensi: PRD §8.2 & §11.10 · `architecture/SECURITY.md` §5.1 & §7
+> Issue: **#173** · Referensi: PRD §8.2 & §11.10 · `architecture/SECURITY.md` §5 & §7
 >
 > **Tujuan:** memastikan **tidak ada rahasia / konfigurasi / env yang terlewat**
 > saat rilis produksi — item-item ini konfigurasi, bukan kode, jadi mudah

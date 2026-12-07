@@ -147,7 +147,8 @@ atau lingkungan staging dengan kredensial SKOOLIA.
 | U28 | Webhook tanpa signature | ⚪ N/A | Endpoint webhook dihapus di skema v2 (#489) |
 | U29 | Cabut token | ✅ | token tercabut → 401 |
 
-**Ringkas:** **18/29** skenario diverifikasi langsung end-to-end. Sisa (U6, U7,
+**Ringkas:** **17/29** skenario diverifikasi langsung end-to-end (U28 kini **N/A** —
+endpoint webhook dihapus di skema v2, #489). Sisa (U6, U7,
 U10, U12, U15, U16, U18–U21, U23) tercakup oleh **integration test otomatis**
 (`*IT`, lihat kolom "Bukti otomatis") yang berjalan hijau di `./mvnw verify` /
 CI — dijalankan via skenario terkontrol Testcontainers.
@@ -164,7 +165,7 @@ CI — dijalankan via skenario terkontrol Testcontainers.
 | Saldo/top-up/kartu | U11–U17 | U11,U13,U14,U17 ✅ + IT |
 | Katalog/stok/HPP | U18–U21 | U24 ✅ + IT |
 | Laporan & rekonsiliasi | U22–U25 | U22,U24,U25 ✅ + IT |
-| Keamanan & tenant | U26–U29 | U26,U27,U28,U29 ✅ |
+| Keamanan & tenant | U26–U29 | U26,U27,U29 ✅ (U28 N/A) |
 
 ---
 
