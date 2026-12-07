@@ -314,7 +314,7 @@
 
 | Method | Path | Keterangan |
 |---|---|---|
-| `POST` | `/api/internal/topup-online` | Callback top-up online dari PG/callback-be (#496). Body `{sekolahId, siswaId, nominal, refId, penyetor?, kanal?}`; idempoten per `refId` (`TOPUP-ONLINE-<refId>`, tenant-scoped). Balasan `200` memuat `idempotentReplay` — duplikat = sukses tanpa mutasi baru. `400` badan tidak valid, `404` siswa bukan milik `sekolahId`, `401` HMAC gagal |
+| `POST` | `/api/internal/topup-online` | Callback top-up online dari PG/callback-be (#496). Body `{sekolahId, siswaId, nominal, refId, penyetor?, kanal?}`; idempoten per `refId` (`TOPUP-ONLINE-<refId>`, tenant-scoped). Balasan `200` memuat `idempotentReplay` — duplikat = sukses tanpa mutasi baru. `400` badan tidak valid (termasuk nominal di atas plafon kewarasan Rp50 juta), `401` HMAC gagal, `404` siswa bukan milik `sekolahId`, `409` `refId` sama dengan nominal/siswa berbeda |
 
 > **Header:** `X-Internal-Timestamp` (epoch detik) + `X-Internal-Signature`
 > (`sha256=<hex HMAC-SHA256(rahasia, timestamp + "." + body)>`). GET tanpa body.

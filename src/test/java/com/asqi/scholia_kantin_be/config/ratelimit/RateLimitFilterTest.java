@@ -110,6 +110,25 @@ class RateLimitFilterTest {
     }
 
     @Test
+    @DisplayName("#496: POST /api/internal/topup-online memakai batas sensitif; GET internal tetap umum")
+    void mutasiInternalSensitif() throws Exception {
+        when(limiter.periksa(eq("sensitif"), anyString(), eq(60)))
+                .thenReturn(new RateLimiterRedis.Hasil(true, 1, 60));
+        when(limiter.periksa(eq("umum"), anyString(), eq(600)))
+                .thenReturn(new RateLimiterRedis.Hasil(true, 1, 600));
+
+        // Callback top-up online memindahkan uang → batas ketat.
+        filter.doFilter(req("POST", "/api/internal/topup-online"),
+                new MockHttpServletResponse(), mock(FilterChain.class));
+        // GET internal (read-only) tetap di batas umum — hanya mutasi yang diperketat.
+        filter.doFilter(req("GET", "/api/internal/status-modul"),
+                new MockHttpServletResponse(), mock(FilterChain.class));
+
+        verify(limiter).periksa(eq("sensitif"), anyString(), eq(60));
+        verify(limiter).periksa(eq("umum"), anyString(), eq(600));
+    }
+
+    @Test
     @DisplayName("mutasi kontrol kartu memakai batas sensitif; baca tetap umum")
     void mutasiKontrolKartuSensitif() throws Exception {
         when(limiter.periksa(eq("sensitif"), anyString(), eq(60)))

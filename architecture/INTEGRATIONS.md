@@ -218,8 +218,10 @@ Respons `200`:
 
 `idempotentReplay=true` berarti `refId` itu sudah pernah diproses: **sukses tanpa
 mutasi baru** (bukan error) — pemanggil berhenti retry. Status lain: `400`
-badan tidak valid, `401` HMAC/anti-replay gagal, `404` siswa bukan milik
-`sekolahId` itu, `503` rahasia internal belum dikonfigurasi.
+badan tidak valid (termasuk `nominal` melebihi plafon kewarasan integrasi Rp50
+juta), `401` HMAC/anti-replay gagal, `404` siswa bukan milik `sekolahId` itu,
+`409` `refId` itu sudah dipakai dengan **nominal/siswa/jenis berbeda** (jangan
+retry — perbaiki datanya), `503` rahasia internal belum dikonfigurasi.
 
 ### Autentikasi
 

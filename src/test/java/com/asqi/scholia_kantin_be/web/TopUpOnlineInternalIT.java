@@ -178,6 +178,19 @@ class TopUpOnlineInternalIT {
     }
 
     @Test
+    @DisplayName("refId sama dengan nominal berbeda → 409 (kunci dipakai nominal lain), saldo tidak berubah")
+    void refIdSamaNominalBeda() throws Exception {
+        assertThat(kirimSah(badan(SEKOLAH, SISWA, 50_000L, "PG-1")).statusCode()).isEqualTo(200);
+
+        HttpResponse<String> res = kirimSah(badan(SEKOLAH, SISWA, 60_000L, "PG-1"));
+
+        // 409 = jangan retry: refId yang sama tidak boleh "di-upgrade" nominalnya.
+        assertThat(res.statusCode()).as("badan: %s", res.body()).isEqualTo(409);
+        assertThat(saldo(SISWA)).as("saldo tidak boleh bertambah dua kali").isEqualTo(50_000L);
+        assertThat(hitungAudit()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("refId sama di sekolah berbeda → mutasi berbeda (tenant-scoped)")
     void refIdSamaTenantBerbeda() throws Exception {
         assertThat(kirimSah(badan(SEKOLAH, SISWA, 50_000L, "PG-1")).statusCode()).isEqualTo(200);
