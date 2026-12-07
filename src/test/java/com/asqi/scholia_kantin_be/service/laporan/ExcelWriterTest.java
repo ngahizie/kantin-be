@@ -9,7 +9,9 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -210,6 +212,50 @@ class ExcelWriterTest {
             assertThat(rgbFontCatatan[0] & 0xFF).isEqualTo(100);
             assertThat(rgbFontCatatan[1] & 0xFF).isEqualTo(100);
             assertThat(rgbFontCatatan[2] & 0xFF).isEqualTo(100);
+        }
+    }
+
+    @Test
+    @DisplayName("#488: tulisMengalir menulis baris malas melebihi jendela SXSSF tanpa kehilangan data")
+    void tulisMengalirSemuaBaris() throws Exception {
+        int total = 1000; // > JENDELA_BARIS_STREAMING (200) → exercise flush SXSSF
+        AtomicInteger dikirim = new AtomicInteger();
+        Iterable<List<Object>> baris = () -> new Iterator<>() {
+            private int i;
+
+            @Override
+            public boolean hasNext() {
+                return i < total;
+            }
+
+            @Override
+            public List<Object> next() {
+                int n = ++i;
+                dikirim.incrementAndGet();
+                return List.of(n, "Menu " + n, n * 1000);
+            }
+        };
+
+        byte[] xlsxBytes = writer.tulisMengalir(
+                "Riwayat",
+                "LAPORAN RIWAYAT",
+                "SMP NEGERI 1 SKOOLIA",
+                "Jl. Merdeka No. 1",
+                List.of("Dicetak pada: 04-12-2026 09:00"),
+                List.of("No", "Nama", "Total"),
+                baris,
+                null,
+                null
+        );
+
+        assertThat(xlsxBytes).isNotEmpty();
+        assertThat(dikirim).hasValue(total);
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsxBytes))) {
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(sheet.getRow(5).getCell(1).getStringCellValue()).isEqualTo("No");
+            assertThat(sheet.getRow(6).getCell(2).getStringCellValue()).isEqualTo("Menu 1");
+            assertThat(sheet.getRow(1005).getCell(2).getStringCellValue()).isEqualTo("Menu 1000");
+            assertThat(sheet.getRow(1006)).isNull();
         }
     }
 }
