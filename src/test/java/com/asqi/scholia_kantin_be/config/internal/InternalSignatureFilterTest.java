@@ -21,7 +21,7 @@ import static org.mockito.Mockito.verify;
 
 /**
  * Uji filter endpoint internal (issue #29) — menolak request tak sah,
- * meneruskan request ber-HMAC sah. Pola sama dengan webhook (B34).
+ * meneruskan request ber-HMAC sah.
  */
 class InternalSignatureFilterTest {
 

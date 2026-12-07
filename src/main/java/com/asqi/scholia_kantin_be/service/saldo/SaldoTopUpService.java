@@ -33,11 +33,12 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Top-up <b>online</b> (via payment gateway) memakai jalur
  * {@link #topUpOnline}: saldo bertambah <b>hanya setelah</b> callback PG sukses
- * (PRD §8.2, INTEGRATIONS §5), dipanggil oleh handler webhook
- * {@code TopUpOnlineWebhookHandler}. Kontrak payload callback-be belum final
- * (OPEN-QUESTIONS Q4); pemisahan itu dijaga di lapisan webhook, sedangkan
- * pencatatan saldo di sini sudah final &amp; idempoten berbasis {@code refId} PG
- * (tenant-scoped, PRD §11.3/§11.4).
+ * (PRD §8.2, INTEGRATIONS §5). <b>Status (issue #489):</b> endpoint webhook
+ * beserta handler-nya sudah dihapus di skema v2, jadi saat ini metode ini hanya
+ * dipanggil tes (batas saldo &amp; notifikasi) — belum ada jalur HTTP. Metode
+ * dipertahankan karena aturan saldo/idempotensinya final dan akan dipakai lagi
+ * bila top-up online diaktifkan lewat endpoint pengganti. Pencatatan saldo di
+ * sini idempoten berbasis {@code refId} PG (tenant-scoped, PRD §11.3/§11.4).
  */
 @Service
 @RequiredArgsConstructor
@@ -133,8 +134,11 @@ public class SaldoTopUpService {
     }
 
     /**
-     * Top-up <b>online</b> via payment gateway — dipanggil handler webhook
-     * callback-be setelah callback PG <b>sukses</b> (PRD §8.2, INTEGRATIONS §5).
+     * Top-up <b>online</b> via payment gateway (PRD §8.2, INTEGRATIONS §5).
+     *
+     * <p><b>Belum ada pemanggil HTTP</b> sejak webhook masuk dihapus di skema v2
+     * (issue #489); saat ini hanya tes yang memanggilnya. Metode tetap di sini
+     * sebagai inti aturan saldo untuk endpoint pengganti di masa depan.
      *
      * <p>Saldo bertambah <b>hanya</b> di sini (bukan saat ortu membuka PG), dan
      * idempoten berbasis <b>refId PG</b>: callback duplikat ≠ saldo dua kali
@@ -146,7 +150,7 @@ public class SaldoTopUpService {
      *
      * @param refIdPg referensi transaksi PG (kunci idempotency; wajib)
      * @param kanal   kanal pembayaran (mis. {@code QRIS}, {@code VA}) untuk keterangan
-     * @param aktorId pelaku (biasanya {@code null} — aksi sistem webhook)
+     * @param aktorId pelaku (biasanya {@code null} — aksi sistem/integrasi)
      */
     @Transactional
     public HasilMutasiSaldo topUpOnline(Long sekolahId, Long siswaId,

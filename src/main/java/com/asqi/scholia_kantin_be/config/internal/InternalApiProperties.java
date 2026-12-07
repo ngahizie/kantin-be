@@ -14,12 +14,11 @@ import java.util.List;
  * <p>Endpoint internal dipanggil <b>mesin-ke-mesin</b> oleh SKOOLIA (mis.
  * admin-be menanyakan apakah sebuah {@code rfid_uid} sudah dipakai Kartu Tamu,
  * anti-tabrakan UID). Ia <b>bukan</b> endpoint ber-token user, jadi diamankan
- * dengan <b>HMAC-SHA256 + anti-replay</b> memakai rahasia bersama terpisah dari
- * webhook masuk ({@code KANTIN_WEBHOOK_SECRET}).
+ * dengan <b>HMAC-SHA256 + anti-replay</b> memakai rahasia bersama sendiri
+ * ({@code KANTIN_INTERNAL_SECRET}).
  *
  * <p><b>Fail-closed:</b> bila {@link #secret} kosong, endpoint internal ditutup
- * (503) — tidak pernah terbuka hanya karena lupa konfigurasi (pola
- * {@code WebhookProperties}).
+ * (503) — tidak pernah terbuka hanya karena lupa konfigurasi.
  */
 @Getter
 @Setter

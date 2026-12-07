@@ -63,7 +63,8 @@ Controller (tipis) ──► Service (aturan bisnis) ──► DB
 | `security/TenantContext` | `ThreadLocal` sekolah pemanggil; **wajib** di-clear |
 | `security/SekolahGuard` | Pastikan data milik tenant (404 bila bukan) |
 | `security/PerluPeran` + `PeranAspect` | RBAC deklaratif per method |
-| `config/webhook/WebhookSignatureFilter` + `WebhookSignatureVerifier` | Verifikasi HMAC webhook + anti-replay + allowlist IP (B34) |
+| `config/internal/InternalSignatureFilter` + `BadanTertampung` | Verifikasi HMAC endpoint internal + anti-replay + allowlist IP (#29) |
+| `helper/TandaTanganHmac` | HMAC-SHA256 `timestamp + "." + body` (dipakai filter internal & klien integrasi) |
 | `config/security/WebSecurityConfig` | Rantai filter, endpoint publik, CORS |
 
 ---
@@ -90,46 +91,22 @@ Controller (tipis) ──► Service (aturan bisnis) ──► DB
 |---|---|---|
 | `GET /actuator/health` | publik | — |
 | `GET /actuator/prometheus` | token (default fail-closed; set `KANTIN_METRICS_PUBLIC=true` untuk membuka scrape tanpa JWT) | — |
-| `POST /api/webhook/{sumber}` | **HMAC-SHA256 + anti-replay** (bukan token) | — |
 | `GET /api/internal/**` | **HMAC-SHA256 + anti-replay** (rahasia terpisah) | — (mesin-ke-mesin) |
 | `GET /api/auth/me` | token | apa pun yang valid |
 | `POST /api/kasir/tap` | token | PETUGAS/PENGELOLA/ADMIN |
 
-### 5.1 Webhook masuk — verifikasi signature (B34)
+### 5.1 Webhook masuk — DIHAPUS di skema v2
 
-`permitAll` di `/api/webhook/**` **bukan** berarti tanpa autentikasi: token user
-memang tidak dipakai (SKOOLIA tidak login), tetapi setiap request **wajib**
-membawa HMAC sah. `WebhookSignatureFilter` menegakkan, **gagal-tertutup**:
+`/api/webhook/**` beserta `WebhookController`, `WebhookSignatureFilter`,
+`WebhookProperties`, dan konfigurasi `kantin.webhook.*` **sudah dihapus**
+(issue #489). Tabel `webhook_event` (V12) ikut hilang karena `V28` membangun ulang
+skema v2 tanpa tabel itu. Notifikasi keluar kini lewat `NotifikasiPort`
+(`service/integrasi`), dan top-up online **belum punya endpoint** — lihat
+`architecture/INTEGRATIONS.md` §5.
 
-```
-POST /api/webhook/{sumber}
-  X-Webhook-Timestamp: <epoch detik>
-  X-Webhook-Signature: sha256=<hex HMAC-SHA256(rahasia, timestamp + "." + body_mentah)>
-  X-Webhook-Id:        <id event unik>            (atau field body "eventId")
-```
-
-| Kondisi | HTTP |
-|---|---|
-| Signature sah & timestamp dalam jendela `±tolerance-seconds` | diteruskan |
-| Signature salah / header kurang / timestamp kedaluwarsa (replay) | **401** |
-| IP di luar `kantin.webhook.allowed-ips` (bila diisi) | **403** |
-| Badan melebihi `kantin.webhook.max-body-bytes` | **413** |
-| `kantin.webhook.secret` **dan** `kantin.webhook.secret-previous` kosong (belum dikonfigurasi) | **503** |
-
-- **Rahasia dari environment** (`KANTIN_WEBHOOK_SECRET`), bukan ditulis langsung di kode.
-- **Rotasi tanpa downtime** — verifikasi menerima signature yang cocok dengan
-  `KANTIN_WEBHOOK_SECRET` **atau** `KANTIN_WEBHOOK_SECRET_PREVIOUS`
-  (`WebhookProperties.daftarRahasia()`; nilai kosong dibuang, duplikat dihilangkan).
-  Selama rotasi pengirim lama tidak terputus; setelah semua pemanggil pindah,
-  `*_SECRET_PREVIOUS` **wajib dikosongkan** agar rahasia lama berhenti berlaku.
-  Prosedur 4 langkah: `docs/checklist-pra-rilis.md` §B.2. Pola yang sama berlaku untuk
-  endpoint internal (`KANTIN_INTERNAL_SECRET` / `KANTIN_INTERNAL_SECRET_PREVIOUS`).
-- **Idempotency** per `(sumber, eventId)` (tabel `webhook_event`, migrasi V12):
-  retry event sama ⇒ tidak diproses ulang (respons `replay=true`); event id sama
-  dengan isi permintaan berbeda ⇒ **409**.
-- Perbandingan signature **konstan-waktu**; timestamp ikut ditandatangani.
-- Handler per jenis event lewat `WebhookHandlerPort` (kontrak isi permintaan menunggu
-  Q4/Q7) — event yang belum ditangani dicatat `DIABAIKAN`.
+Karena endpoint-nya tidak ada, tidak ada rahasia webhook yang perlu diisi di
+deploy. Jangan menambahkan kembali `KANTIN_WEBHOOK_*` berdasarkan dokumen lama;
+`AktivasiModulFilter` juga tidak lagi mengecualikan jalur webhook.
 
 ---
 
@@ -189,22 +166,20 @@ Sesuai keputusan pilot di `docs/checklist-pra-rilis.md §D`, jalur infrastruktur
 | **Adapter aktivasi modul** (`AktivasiModulRestClient`) | Endpoint internal-be gagal / 4xx / 5xx ⇒ `diketahui=false` (modul dianggap aktif) | Kontrak/layanan internal-be tak tersedia tidak boleh melumpuhkan kantin (PRD §10) | Autentikasi endpoint internal HMAC + seluruh kontrol inti `kantin-be` | `integrasi_fail_open_total{adapter="aktivasi_modul"}` |
 | **Adapter cek UID siswa** (`UidSiswaRestClient`) | Endpoint admin-be gagal / 4xx / 5xx ⇒ kembalikan `null` ("tidak diketahui") | Integrasi tak siap tidak boleh menolak registrasi Kartu Tamu yang sah (Q7) | Keunikan UID lokal antar Kartu Tamu di DB `kantin_db`, RBAC admin, audit log | `integrasi_fail_open_total{adapter="uid_siswa"}` |
 
-> Jalur autentikasi & verifikasi mesin-ke-mesin (`/api/webhook/**`, `/api/internal/**`, dan `KantinJwtDecoder`) tetap **gagal-tertutup (*fail-closed*)** (§1, §5.1, §7) dan **tidak** tercakup pengecualian di atas.
+> Jalur autentikasi & verifikasi mesin-ke-mesin (`/api/internal/**` dan `KantinJwtDecoder`) tetap **gagal-tertutup (*fail-closed*)** (§1, §5.1, §7) dan **tidak** tercakup pengecualian di atas. Jalur webhook sudah dihapus di skema v2, jadi tidak ada endpoint publik tanpa token yang perlu dikecualikan.
 
 > **Shim login dev** (`DevLoginController` + `DevLoginLockout`, hanya `@Profile("local")` dengan `kantin.dev-login.enabled=true`) juga **tidak** termasuk pengecualian di atas. Sejak issue #479, setiap password salah dicatat juga di memori proses, sehingga lockout 5×/30 detik tetap berlaku per instance saat Redis mati dan kunci yang sedang aktif tidak hilang ketika Redis pulih. Yang hilang saat Redis mati hanya sifat lintas instance/restart, bukan batas percobaannya. Kunci memakai `IP + hash(username)`; ganti IP memulai hitungan baru (by design, didokumentasikan di `docs/dev-jwt-dummy.md`).
-- ✅ **Webhook masuk diamankan (B34)** — `/api/webhook/{sumber}` wajib HMAC-SHA256
-  sah + anti-replay (timestamp) + allowlist IP opsional; rahasia dari
-  `KANTIN_WEBHOOK_SECRET` (kosong ⇒ 503, gagal-tertutup). Idempotency per event id
-  (tabel `webhook_event`, V12). **Isi `KANTIN_WEBHOOK_SECRET` sebelum endpoint
-  webhook dipakai di produksi.**
-  Allowlist IP **kosong = allow-all** — keputusan pilot: kontrol utama adalah
-  HMAC, bukan allowlist; mengisi allowlist yang salah justru memblokir top-up.
-  Rotasi rahasia memakai `KANTIN_WEBHOOK_SECRET_PREVIOUS` (§5.1).
+- ~~**Webhook masuk diamankan (B34)**~~ — **dihapus di skema v2** (issue #489):
+  `/api/webhook/{sumber}`, `WebhookSignatureFilter`, `WebhookProperties`,
+  `KANTIN_WEBHOOK_*`, dan tabel `webhook_event` tidak ada lagi. Catatan historis
+  perbaikannya tetap di `architecture/BUGS-DITEMUKAN.md` B34. Top-up online
+  belum punya endpoint pengganti (`INTEGRATIONS.md` §5).
 - ✅ **Endpoint internal (mesin-ke-mesin, #29)** — `/api/internal/**` (mis. admin-be
   cek UID Kartu Tamu untuk anti-tabrakan) diamankan `InternalSignatureFilter`
   dengan **rahasia TERPISAH** `KANTIN_INTERNAL_SECRET` (kosong/disabled ⇒ 503,
-  gagal-tertutup) + anti-replay + allowlist IP opsional (kosong = allow-all, alasan
-  sama seperti webhook). Rotasi memakai `KANTIN_INTERNAL_SECRET_PREVIOUS`. Lihat
+  gagal-tertutup) + anti-replay + allowlist IP opsional (kosong = allow-all,
+  pilihan sadar agar tidak memblokir admin-be). Rotasi memakai
+  `KANTIN_INTERNAL_SECRET_PREVIOUS`. Lihat
   `docs/integrasi-anti-tabrakan-uid.md`.
 - ✅ **Peran DB least-privilege (SEC-02 / issue #433)** — runtime `kantin_app`
   (hanya DML: `SELECT/INSERT/UPDATE/DELETE` + `USAGE` skema/sequence) dipisah

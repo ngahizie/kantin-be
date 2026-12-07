@@ -75,10 +75,10 @@ cp src/main/resources/application-local.properties.example \
 ```
 src/main/java/com/asqi/scholia_kantin_be/
 ├── controller/   REST controller (Auth, Kasir, Saldo, Stok, Katalog, KartuTamu,
-│                 KontrolKartu, Laporan, KonfigurasiKantin, PengaturanKantin, Storage, Webhook, Internal)
+│                 KontrolKartu, Laporan, KonfigurasiKantin, PengaturanKantin, Storage, Internal)
 ├── service/      logika domain (kasir, saldo, stok, katalog, kartu, laporan, integrasi)
 ├── repository/   Spring Data JPA        ├── model/    entitas JPA (ledger append-only)
-├── config/       security (JWT), ratelimit, webhook, internal, notifikasi, aktivasi
+├── config/       security (JWT), ratelimit, internal, notifikasi, aktivasi
 ├── component/    audit logger, exception, rate limit
 └── scheduler/    auto-tutup sesi kasir, retry posting Buku Kas
 
@@ -114,7 +114,7 @@ memakai adapter `dev/*Demo`.
 |---|---|
 | `admin-be` | Buku Kas, lookup kartu/siswa |
 | `mobile-be` | Notifikasi, identitas ortu |
-| `callback-be` | Callback top-up online (webhook HMAC) |
+| `callback-be` | Callback top-up online — **belum ada endpoint** (webhook dihapus, #489) |
 | `internal-be` | Aktivasi modul & fee platform |
 
 Kontrak & pertanyaan yang memblokir: [`architecture/INTEGRATIONS.md`](architecture/INTEGRATIONS.md)

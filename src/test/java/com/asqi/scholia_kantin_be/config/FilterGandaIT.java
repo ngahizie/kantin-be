@@ -111,9 +111,9 @@ class FilterGandaIT {
 
         // Jalur /api/** yang benar-benar dilewati RateLimitFilter.
         // CATATAN (issue #137): dulu memakai /api/webhook/... karena permitAll,
-        // tapi WebhookSignatureFilter (B34) kini mencegat /api/webhook/** dan
-        // membalas 503 tanpa memanggil filterChain saat rahasia kosong — sehingga
-        // RateLimitFilter (posisi setelahnya) tak pernah jalan. Pakai /api/auth/me:
+        // tetapi filter HMAC webhook mencegat jalur itu dan bisa membalas 503 tanpa
+        // memanggil filterChain, sehingga RateLimitFilter (posisi setelahnya) tak
+        // pernah jalan. Webhook kini dihapus di skema v2 (#489). Pakai /api/auth/me:
         // tanpa token tetap 401, tetapi RateLimitFilter (kategori "auth") sudah
         // dieksekusi lebih dulu. Bila filter terdaftar ganda, periksa() akan 2×.
         HttpClient client = HttpClient.newHttpClient();

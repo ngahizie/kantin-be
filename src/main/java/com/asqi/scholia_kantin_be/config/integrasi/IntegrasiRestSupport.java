@@ -183,7 +183,7 @@ public abstract class IntegrasiRestSupport {
      * <p>Bila {@code bearerToken} diisi → header {@code Authorization}.
      * Bila {@code secret} diisi → tanda tangan HMAC-SHA256 atas
      * {@code timestamp + "." + body} (pola endpoint internal, issue #29) memakai
-     * {@link TandaTanganWebhook}, ditambah {@code X-Internal-Timestamp}.
+     * {@link TandaTanganHmac}, ditambah {@code X-Internal-Timestamp}.
      *
      * @param spec  spesifikasi request yang sedang dibangun
      * @param badan badan request mentah (byte UTF-8); {@code null} untuk GET

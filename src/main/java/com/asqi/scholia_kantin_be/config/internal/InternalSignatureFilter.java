@@ -1,7 +1,6 @@
 package com.asqi.scholia_kantin_be.config.internal;
 
 import com.asqi.scholia_kantin_be.helper.TandaTanganHmac;
-import com.asqi.scholia_kantin_be.config.webhook.BadanTertampung;
 import com.asqi.scholia_kantin_be.helper.AlamatKlien;
 import com.asqi.scholia_kantin_be.helper.IpAllowlist;
 import com.asqi.scholia_kantin_be.payload.response.CommonResponse;
@@ -28,9 +27,8 @@ import java.util.List;
 /**
  * Filter verifikasi endpoint internal {@code /api/internal/**} (issue <b>#29</b>).
  *
- * <p>Pola sama dengan {@code WebhookSignatureFilter} (SECURITY.md §5, B34), tetapi
- * memakai <b>rahasia &amp; header terpisah</b> ({@code kantin.internal.*}) agar
- * endpoint internal tidak bergantung pada rahasia webhook masuk. Urutan
+ * <p>Memakai <b>rahasia &amp; header sendiri</b> ({@code kantin.internal.*}),
+ * terpisah dari jalur lain yang juga memakai HMAC. Urutan
  * pemeriksaan (murah → mahal, <b>fail-closed</b>):
  * <ol>
  *   <li>Endpoint internal diaktifkan &amp; rahasia ada? Tidak ⇒ <b>503</b>.</li>

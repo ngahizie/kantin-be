@@ -49,7 +49,7 @@ timeout / 5xx**, dengan backoff linear (`max-attempts`, `backoff-ms`).
 - **Bearer**: isi `bearer-token` → header `Authorization: Bearer …`.
 - **HMAC internal**: isi `secret` → header `X-Internal-Timestamp` +
   `X-Internal-Signature` (`sha256=` HMAC dari `timestamp + "." + body`),
-  memakai pola yang sama dengan `TandaTanganWebhook` (webhook, #29).
+  memakai `TandaTanganHmac` (pola yang sama dengan endpoint internal, #29).
 
 Rahasia **tidak** ditulis di properti; selalu lewat environment
 (`KANTIN_INTEGRASI_<NAMA>_BEARER_TOKEN`, `…_SECRET`).

@@ -117,10 +117,13 @@ class AktivasiModulFilterTest {
     }
 
     @Test
-    @DisplayName("webhook & endpoint diagnostik aktivasi tidak difilter")
+    @DisplayName("#489: hanya login dev & diagnostik aktivasi yang dikecualikan; /api/webhook tidak lagi")
     void dikecualikan() {
-        assertThat(filter.shouldNotFilter(req("/api/webhook/topup"))).isTrue();
+        // Webhook masuk dihapus di skema v2: jalur itu tidak boleh punya
+        // pengecualian tersembunyi bila suatu saat muncul lagi.
+        assertThat(filter.shouldNotFilter(req("/api/webhook/topup"))).isFalse();
         assertThat(filter.shouldNotFilter(req("/api/pengaturan-kantin/aktivasi-modul"))).isTrue();
+        assertThat(filter.shouldNotFilter(req("/api/v1/auth/login"))).isTrue();
         assertThat(filter.shouldNotFilter(req("/actuator/health"))).isTrue();
         assertThat(filter.shouldNotFilter(req("/api/kasir/tap"))).isFalse();
     }

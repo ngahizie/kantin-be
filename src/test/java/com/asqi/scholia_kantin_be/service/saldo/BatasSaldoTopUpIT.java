@@ -142,7 +142,7 @@ class BatasSaldoTopUpIT {
     }
 
     @Test
-    @DisplayName("#112: batas ditegakkan juga pada top-up online (webhook)")
+    @DisplayName("#112: batas ditegakkan juga pada top-up online (metode internal)")
     void batasBerlakuTopUpOnline() {
         aturBatas(null, null, 100_000L);
 

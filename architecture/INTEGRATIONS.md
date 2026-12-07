@@ -137,8 +137,9 @@ Optional<Siswa> findByRfidUid(String rfidUid);
 - **Anti-tabrakan UID:** saat bind UID siswa, admin-be (`SiswaService` ~baris 296) sudah tolak UID milik siswa lain — tapi **tidak** tahu tentang `kartu_tamu` (milik kantin-be). Tabrakan UID↔Kartu Tamu harus dicegah **di sisi kantin-be**.
 
 ### 4.3 Sinkronisasi kartu (PRD §4.3)
-- Perubahan di admin-be (lepas/ganti kartu, siswa nonaktif) **harus dikirim ke kantin-be saat itu juga** (webhook + retry).
-- Webhook masuk kini **diamankan HMAC-SHA256 + anti-replay + idempotency per event id** (SECURITY.md §5.1, BUGS-DITEMUKAN B34). Pengirim wajib menandatangani `timestamp + "." + body` dengan `KANTIN_WEBHOOK_SECRET` dan menyertakan `X-Webhook-Id`.
+- Perubahan di admin-be (lepas/ganti kartu, siswa nonaktif) **harus dikirim ke kantin-be saat itu juga** (notifikasi + retry).
+- **Status (issue #489):** jalur webhook masuk sudah **dihapus di skema v2**, jadi belum ada kanal notifikasi masuk yang aktif. Selama itu, data kartu/siswa tidak boleh di-cache tanpa invalidasi yang andal.
+- Bila kanal notifikasi dibangun lagi, wajib memakai autentikasi mesin-ke-mesin (`InternalSignatureFilter` + `KANTIN_INTERNAL_SECRET` atau filter HMAC baru dengan rahasia sendiri) — bukan `KANTIN_WEBHOOK_*` yang sudah dihapus.
 - Bila kantin-be meng-cache data kartu/siswa, cache **WAJIB di-invalidate** oleh notifikasi — **dilarang** mengandalkan TTL.
 - Status **blokir** kartu **tidak boleh** di-cache sama sekali (§11.11).
 
@@ -168,48 +169,23 @@ Optional<Siswa> findByRfidUid(String rfidUid);
 
 ---
 
-## 5. Top-up Online (callback-be)
+## 5. Top-up Online (callback-be) — BELUM ADA ENDPOINT
 
-- Ortu top-up via PG → callback PG → `callback-be` → diteruskan ke kantin-be.
-- Pemisahan dari callback tagihan sekolah = berdasarkan **referensi transaksi**.
-- **Idempotency berdasarkan ID referensi PG** (§11.3).
-- Saldo bertambah **hanya setelah callback sukses**. Callback duplikat ≠ 2×.
+> **Status (issue #489):** pipa webhook masuk (`/api/webhook/**`,
+> `WebhookController`, `WebhookSignatureFilter`, `WebhookHandlerPort`, dan tabel
+> `webhook_event`) sudah **dihapus di skema v2**. `SaldoTopUpService.topUpOnline(...)`
+> tetap ada dan teruji, tetapi **belum punya pemanggil HTTP** — saat ini hanya tes
+> yang memanggilnya. Kontrak callback-be (Q4) karenanya belum dapat dipakai.
+> Pekerjaan lanjutan dilacak di **#496** (endpoint pengganti + kontrak Q4).
 
-### 5.1 Implementasi (issue #37)
-
-Handler `TopUpOnlineWebhookHandler` (implements `WebhookHandlerPort`) sudah
-dipasang pada pipa webhook yang ada:
-
-```
-POST /api/webhook/{sumber}   (mis. CALLBACK_BE)
-  → WebhookSignatureFilter   verifikasi HMAC + anti-replay + allowlist IP
-  → WebhookController        baca badan mentah → WebhookService.terima(...)
-  → WebhookService           idempotency per (sumber, eventId) + dispatch handler
-  → TopUpOnlineWebhookHandler
-  → SaldoTopUpService.topUpOnline(...)   jenis TOPUP_ONLINE, idempoten per refId PG
-  → LedgerSaldoService.kredit(...)       append-only, tenant-scoped
-```
-
-- **Idempotency dua lapis** (PRD §11.3): (1) jurnal `webhook_event` per
-  `(sumber, eventId)` — retry event sama tidak memanggil handler lagi;
-  (2) ledger per `idempotency_key = TOPUP-ONLINE-<refId PG>` **tenant-scoped**
-  (V10) — event id berbeda dengan refId PG sama tetap tidak menggandakan saldo.
-- **Tenant scoping** (PRD §11.4): `sekolahId` diambil dari `sekolahId` body;
-  wajib ada (bila kosong → 400). refId PG sama di sekolah berbeda = mutasi
-  berbeda.
-- **Fail-safe saat kontrak belum final (Q4):** jenis event & tipe subjek default
-  dibuat **konfigurabel** (`kantin.webhook.topup.event-types`,
-  `kantin.webhook.topup.subjek-tipe-default`); field isi permintaan dibaca lewat
-  **alias** lazim (`refId`/`orderId`/`trxId`, `nominal`/`amount`, dst). Jenis
-  event yang tidak dikenal cukup dicatat `DIABAIKAN` (tanpa efek), bukan
-  diproses keliru.
-- **Audit** (§11.7): aksi `TOPUP_ONLINE` dicatat untuk mutasi baru (bukan replay).
-- Diuji `TopUpOnlineWebhookIT` (Testcontainers PostgreSQL): saldo bertambah,
-  duplikat idempoten (event & refId), isolasi lintas tenant, validasi isi permintaan.
-
-> ⛔ **BLOCKING (tersisa):** nama pasti jenis event & bentuk field isi permintaan dari
-> `callback-be` perlu dikonfirmasi. Lihat Q4. Selama itu, sesuaikan hanya lewat
-> konfigurasi/alias — kode keamanan tidak berubah.
+- Saldo bertambah **hanya** lewat `topUpOnline(...)`, idempoten per `refId` PG dan
+  tenant-scoped (PRD §11.3/§11.4, V10). Callback duplikat ≠ saldo dua kali.
+- Dana top-up online dicatat sebagai dana titipan, bukan pendapatan (PRD §5),
+  dan aksinya diaudit (§11.7). Saldo tidak bertambah sebelum callback sukses.
+- Bila fitur diaktifkan kembali, endpoint pengganti wajib memakai autentikasi
+  mesin-ke-mesin: `InternalSignatureFilter` (`KANTIN_INTERNAL_SECRET`) atau filter
+  HMAC baru dengan rahasia sendiri. Jangan menghidupkan kembali `KANTIN_WEBHOOK_*`
+  yang sudah dihapus.
 
 ---
 

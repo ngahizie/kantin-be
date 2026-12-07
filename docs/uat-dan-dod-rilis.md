@@ -80,7 +80,7 @@ atau lingkungan staging dengan kredensial SKOOLIA.
 | # | Skenario | Langkah inti | Ekspektasi | Bukti otomatis | Status |
 |---|---|---|---|---|---|
 | U11 | Top-up tunai (TU) | cari siswa → nominal → simpan | saldo bertambah, bukti bernomor, notifikasi, teraudit | `SaldoTopUpService` IT | ⬜ |
-| U12 | Top-up online (webhook) | callback PG sukses | saldo bertambah **hanya** setelah callback; duplikat idempoten | `TopUpOnlineWebhookIT` | ⬜ |
+| U12 | Top-up online (webhook) | — | **N/A**: endpoint webhook dihapus di skema v2 (#489); aturan saldo hanya teruji di `BatasSaldoTopUpIT` | — | ⚪ |
 | U13 | Batas saldo & min/maks | top-up melebihi batas | ditolak sebelum pembayaran | `BatasSaldoTopUpIT` | ⬜ |
 | U14 | Kartu Tamu: registrasi | daftar kartu + tap UID | nomor kartu otomatis, label pemegang, anti-tabrakan UID | `KartuTamuServiceIT` | ⬜ |
 | U15 | Kartu Tamu: refund tunai | kembalikan kartu | saldo di-refund, saldo jadi 0, kartu bisa dipakai ulang | `RefundKartuTamuService` IT | ⬜ |
@@ -111,7 +111,7 @@ atau lingkungan staging dengan kredensial SKOOLIA.
 |---|---|---|---|---|---|
 | U26 | Tenant scoping | akses data sekolah lain | **404** (bukan 403) | `IsolasiTenantLockIT`, `KontrolKartuServiceIT` | ⬜ |
 | U27 | RBAC backend | peran tanpa hak memanggil endpoint | ditolak (403) | `PeranAspectTest`, `RbacKepsekGuardTest` | ⬜ |
-| U28 | Webhook tanpa signature | POST tanpa HMAC sah | **401** (gagal-tertutup) | `WebhookSignatureFilterTest` | ⬜ |
+| U28 | Webhook tanpa signature | — | **N/A**: `/api/webhook/**` dihapus di skema v2 (#489) | — | ⚪ |
 | U29 | Cabut token | `POST /api/auth/cabut` | token tercabut ditolak | `TokenBlacklistRedisTest` | ⬜ |
 
 > **Menjalankan bukti otomatis:** `./mvnw verify` (butuh Docker) menjalankan
@@ -144,7 +144,7 @@ atau lingkungan staging dengan kredensial SKOOLIA.
 | U25 | Ekspor Excel | ✅ | berkas `.xlsx` valid (`Microsoft Excel 2007+`) |
 | U26 | Tenant scoping | ✅ | akses sekolah lain → **404** (bukan 403) |
 | U27 | RBAC backend | ✅ | petugas akses laporan → 403 |
-| U28 | Webhook tanpa signature | ✅ | 503 (gagal-tertutup, secret belum diisi — sesuai desain) |
+| U28 | Webhook tanpa signature | ⚪ N/A | Endpoint webhook dihapus di skema v2 (#489) |
 | U29 | Cabut token | ✅ | token tercabut → 401 |
 
 **Ringkas:** **18/29** skenario diverifikasi langsung end-to-end. Sisa (U6, U7,
@@ -204,7 +204,7 @@ Pelengkap DoD per fitur ([`AGENTS.md`](../architecture/AGENTS.md) §9). Sebuah
       — keputusan 🟡 sudah **ditetapkan** (CORS eksplisit, allowlist allow-all,
       `trusted-proxies` kondisional, rate limit gagal-terbuka; rincian #274); item 🟠 yang
       butuh kredensial tim lain **tetap menunggu #164**.
-- [ ] Rahasia (webhook/internal/JWT) terisi; profil dev **nonaktif**.
+- [ ] Rahasia (internal/JWT) terisi; profil dev **nonaktif**.
 - [ ] Proteksi branch `main` **aktif** (#171).
 
 ### 4.5 Performa & operasional
