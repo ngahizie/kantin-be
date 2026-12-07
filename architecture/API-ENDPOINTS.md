@@ -384,7 +384,7 @@
 |---|---|---|
 | ~~Laporan ekspor PDF~~ | **Tidak diperlukan** — PRD §9.5 hanya meminta ekspor **Excel `.xlsx`**, dan itu sudah ada (`GET /api/laporan/ekspor`, 18 jenis `JenisLaporan`). Q3 & Q5 sudah terjawab (tidak terkait PDF) | — |
 | Aktivasi & fee | toggle modul, fee platform | status dibaca (#42); **toggle tetap milik internal-be** (Q6) — bukan tugas kantin-be |
-| Top-up online | handler webhook **sudah ada** (`POST /api/webhook/{sumber}`); sisa = **aktivasi adapter/kredensial callback-be** | Q4 — kontrak isi permintaan (OPEN-QUESTIONS) |
+| Top-up online | **Belum ada endpoint** — jalur webhook masuk dihapus di skema v2 (#489/#497). Aturan saldo `SaldoTopUpService.topUpOnline(...)` sudah final & teruji tetapi hanya dipanggil tes; endpoint pengganti + kontrak Q4 dilacak di **#496** | Q4 — kontrak isi permintaan (OPEN-QUESTIONS) |
 
 > Lihat `MODULE-MAP.md` §1 untuk urutan fase & `OPEN-QUESTIONS.md` untuk Q1–Q7.
 > **Catatan (2026-10-12):** 6 adapter REST integrasi nyata sudah ada di
