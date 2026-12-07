@@ -13,6 +13,7 @@ import com.asqi.scholia_kantin_be.dto.laporan.BarisStok;
 import com.asqi.scholia_kantin_be.dto.laporan.KartuStokItem;
 import com.asqi.scholia_kantin_be.dto.laporan.LaporanPerSiswa;
 import com.asqi.scholia_kantin_be.dto.laporan.LaporanRiwayatKeseluruhanItem;
+import com.asqi.scholia_kantin_be.dto.laporan.MutasiStokItem;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanPenjualan;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanRekonsiliasi;
 import com.asqi.scholia_kantin_be.dto.laporan.RingkasanSaldoMengendap;
@@ -69,7 +70,7 @@ import static org.mockito.Mockito.when;
  * Matriks ekspor laporan (issue #471).
  *
  * <p><b>Masalah yang dikunci:</b> {@code LaporanExportService.ekspor(...)} adalah
- * {@code switch} atas 16 {@link JenisLaporan}. Uji lain memakai {@code ExcelWriter}
+ * {@code switch} atas seluruh {@link JenisLaporan}. Uji lain memakai {@code ExcelWriter}
  * tiruan (hanya memeriksa header/baris yang <i>dikirim</i>) atau menguji writer
  * langsung tanpa lewat {@code switch}. Akibatnya satu cabang bisa menghasilkan
  * sheet kosong/rusak tanpa ada uji yang gagal — gejalanya baru terlihat sebagai
@@ -82,12 +83,12 @@ import static org.mockito.Mockito.when;
  *       byte hasilnya dibuka kembali dengan Apache POI ({@link XSSFWorkbook}) dan
  *       diperiksa: kop judul + nama sekolah, header kolom yang diharapkan, dan
  *       minimal satu baris data.</li>
- *   <li>{@link #matriksPeran} — matriks 17 jenis × 5 peran di level controller:
+ *   <li>{@link #matriksPeran} — matriks seluruh jenis × peran di level controller:
  *       peran yang terdaftar di {@link AksesLaporan} → tidak melempar; peran lain
  *       → {@link ForbiddenException} (403) sebelum data disentuh.</li>
  * </ol>
  */
-@DisplayName("#471 — matriks ekspor: 17 JenisLaporan × peran (POI + 403)")
+@DisplayName("#471 — matriks ekspor: seluruh JenisLaporan × peran (POI + 403)")
 class LaporanExportMatriksTest {
 
     private static final long SEKOLAH_ID = 7L;
@@ -250,6 +251,11 @@ class LaporanExportMatriksTest {
                                 JenisMutasiStok.BARANG_MASUK, ArahStok.MASUK, 10, 20,
                                 9_000L, 9_000L, "PO-001", "Restock mingguan",
                                 "Deryl Fabiensyah"))));
+        // #498: ekspor lintas menu memakai paginasi — satu baris sudah cukup.
+        when(stok.mutasiStokLintasMenu(eq(SEKOLAH_ID), any(), any(), any(), anyInt(), anyInt()))
+                .thenReturn(new PageImpl<>(List.of(new MutasiStokItem(WAKTU, MENU_ID,
+                        "Nasi Goreng", JenisMutasiStok.BARANG_MASUK, ArahStok.MASUK, 10, 20,
+                        9_000L, 9_000L, "PO-001", "Restock mingguan", "Deryl Fabiensyah"))));
 
         when(pembatalan.pembatalanKasir(eq(SEKOLAH_ID), any(), any(), any(), any(Pageable.class)))
                 .thenReturn(List.of(BarisPembatalanKasir.builder()
@@ -340,6 +346,7 @@ class LaporanExportMatriksTest {
             case PENJUALAN_PETUGAS -> List.of("Petugas", "Jumlah Transaksi", "Nilai");
             case PENJUALAN_KASIR -> List.of("Titik Kasir", "Petugas", "Jumlah Transaksi");
             case KARTU_STOK -> List.of("Waktu", "Jenis", "Arah", "Stok Setelah");
+            case MUTASI_STOK -> List.of("Waktu", "Menu", "Jenis", "Arah", "Stok Setelah");
             case SETORAN_TU -> List.of("Tanggal", "Petugas ID", "Selisih");
             case RIWAYAT_TRANSAKSI -> List.of("Waktu", "No. Transaksi", "NIS", "Petugas");
             case KOREKSI_SALDO -> List.of("Waktu", "Ref ID", "Siswa ID", "Arah");
@@ -414,6 +421,10 @@ class LaporanExportMatriksTest {
     void labelManusiaPadaSel() throws Exception {
         assertTeks(JenisLaporan.KARTU_STOK, List.of("Barang Masuk", "Masuk"),
                 List.of("BARANG_MASUK", "MASUK"));
+        // #498: mutasi stok lintas menu juga memakai label manusia + nama menu.
+        assertTeks(JenisLaporan.MUTASI_STOK,
+                List.of("Barang Masuk", "Masuk", "Nasi Goreng"),
+                List.of("BARANG_MASUK", "MASUK"));
         // BARANG_MASUK tidak mengekspor kolom jenis/arah (hanya qty & harga),
         // jadi tidak ada nilai enum yang perlu diterjemahkan di sana.
         assertTeks(JenisLaporan.KERUGIAN_STOK, List.of("Barang Rusak"),
@@ -447,6 +458,34 @@ class LaporanExportMatriksTest {
             assertThat(semua).as("%s: nilai mentah tidak boleh muncul", jenis)
                     .doesNotContainAnyElementsOf(terlarang);
         }
+    }
+
+    @Test
+    @DisplayName("#498: MUTASI_STOK tanpa menuId & tanpa periode = semua menu, label 'Semua Periode'")
+    void mutasiStokTanpaMenuId() throws Exception {
+        LaporanExportService.HasilEkspor hasil = service.ekspor(SEKOLAH_ID,
+                JenisLaporan.MUTASI_STOK, null, null, null, null, null);
+
+        assertThat(hasil.namaBerkas()).isEqualTo("laporan-mutasi-stok.xlsx");
+        List<String> semua = new ArrayList<>();
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(hasil.isi()))) {
+            Sheet sheet = wb.getSheetAt(0);
+            for (int r = 0; r <= sheet.getLastRowNum(); r++) {
+                semua.addAll(teksBaris(sheet.getRow(r)));
+            }
+            assertThat(cariBarisHeader(sheet, List.of("Waktu", "Menu", "Jenis", "Arah")))
+                    .as("kolom Menu wajib ada pada ekspor lintas menu")
+                    .isGreaterThanOrEqualTo(0);
+        }
+        assertThat(semua).anyMatch(teks -> teks.contains("Semua Periode"));
+        assertThat(semua).doesNotContain("KARTU_STOK");
+
+        // Tanpa filter waktu, service tidak boleh dipanggil dengan rentang sempit
+        // "hari ini" — parameter dari/sampai harus tetap null.
+        org.mockito.Mockito.verify(stok).mutasiStokLintasMenu(
+                eq(SEKOLAH_ID), org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(),
+                anyInt(), anyInt());
     }
 
     @Test

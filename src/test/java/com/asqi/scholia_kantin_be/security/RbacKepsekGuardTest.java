@@ -307,6 +307,7 @@ class RbacKepsekGuardTest {
                 JenisLaporan.BARANG_MASUK,
                 JenisLaporan.SETORAN_TU,
                 JenisLaporan.KARTU_STOK,
+                JenisLaporan.MUTASI_STOK,
                 JenisLaporan.PEMBATALAN,
                 JenisLaporan.PER_SISWA
         );

@@ -308,6 +308,9 @@ class SmokeGetEndpointIT {
                 "/api/laporan/per-siswa?siswaId=1",
                 "/api/laporan/setoran-tu",
                 "/api/laporan/ekspor?jenis=PENJUALAN",
+                // #498 — ekspor mutasi stok lintas menu (menuId opsional)
+                "/api/laporan/ekspor?jenis=MUTASI_STOK",
+                "/api/laporan/ekspor?jenis=MUTASI_STOK&menuId=1",
 
 
                 // KatalogController

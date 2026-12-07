@@ -42,7 +42,7 @@ public final class AksesLaporan {
     private static final Set<AktorKantin> SALDO = EnumSet.of(
             AktorKantin.TU_SEKOLAH, AktorKantin.ADMIN_SEKOLAH, AktorKantin.KEPSEK);
 
-    /** Stok, kartu stok, barang masuk: Pengelola &amp; Bendahara (tanpa kepsek/admin). */
+    /** Stok, kartu stok, mutasi stok, barang masuk: Pengelola &amp; Bendahara (tanpa kepsek/admin). */
     private static final Set<AktorKantin> STOK = EnumSet.of(
             AktorKantin.TU_SEKOLAH, AktorKantin.PENGELOLA_KANTIN);
 
@@ -92,6 +92,7 @@ public final class AksesLaporan {
         peta.put(JenisLaporan.REKONSILIASI, SALDO);
         peta.put(JenisLaporan.STOK, STOK);
         peta.put(JenisLaporan.KARTU_STOK, STOK);
+        peta.put(JenisLaporan.MUTASI_STOK, STOK);
         peta.put(JenisLaporan.BARANG_MASUK, STOK);
         peta.put(JenisLaporan.KERUGIAN_STOK, KERUGIAN);
         peta.put(JenisLaporan.PEMBATALAN, BENDAHARA_ADMIN);

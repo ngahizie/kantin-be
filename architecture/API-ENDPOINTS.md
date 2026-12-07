@@ -201,15 +201,20 @@
 | `GET` | `/api/laporan/transaksi-keseluruhan` | TU, admin, pengelola, kepsek | **Riwayat transaksi/mutasi saldo keseluruhan** (FE LaporanRiwayatKeseluruhanPage): daftar mutasi saldo seluruh subjek untuk periode tertentu. Identitas siswa (`siswaNama`/`siswaNis`/`siswaKelas`) diambil per ID yang muncul di mutasi, bukan dari 50 hasil pencarian pertama. Query: `tanggal?` (`yyyy-MM-dd`), `dari?`/`sampai?` (ISO date-time; `dari ≥ sampai` → 400), `batas?` (default 100, maks 500). Kepsek read-only (#398) |
 | `GET` | `/api/laporan/setoran-tu` | TU | **Setoran kas TU** (#143): rekap top-up tunai per petugas per hari + disetor + **selisih**. Query: `tanggal?`. **Tanpa kepsek** (§9.5: hanya Bendahara) |
 | `GET` | `/api/laporan/kartu-stok/{menuId}` | TU, pengelola | **Kartu stok per item** (#118): riwayat mutasi satu menu + saldo berjalan. Query: `batas?` |
-| `GET` | `/api/laporan/ekspor` | TU, admin, pengelola, kepsek | Unduh **Excel `.xlsx`** (bukan JSON). Query: `jenis` ∈ `JenisLaporan`, `tanggal`/`dari`/`sampai`, `menuId` (wajib untuk KARTU_STOK; kosong → 400), `subjekTipe?`/`subjekId` (PER_SISWA). **Hak akses per `jenis` ditegakkan lewat `AksesLaporan` — sama dengan endpoint data JSON** (SEC-04, #391): di luar peran laporan asal → **403**, mis. `ADMIN_SEKOLAH` pada `KERUGIAN_STOK`/`STOK`/`KARTU_STOK`/`BARANG_MASUK`/`SETORAN_TU`, atau `KEPSEK` pada `STOK`/`BARANG_MASUK`/`SETORAN_TU`/`KARTU_STOK`/`PEMBATALAN`/`PER_SISWA`. **Isi sel memakai label bahasa manusia**, bukan nama enum/kode sistem — mis. `Barang Masuk`, `Sukses`, `Cocok`, `Debit (Keluar)` — diterjemahkan `LabelLaporan` di lapis ekspor saja; JSON API tidak berubah (#486) |
+| `GET` | `/api/laporan/ekspor` | TU, admin, pengelola, kepsek | Unduh **Excel `.xlsx`** (bukan JSON). Query: `jenis` ∈ `JenisLaporan`, `tanggal`/`dari`/`sampai`, `menuId` (wajib untuk KARTU_STOK; kosong → 400; opsional untuk MUTASI_STOK), `subjekTipe?`/`subjekId` (PER_SISWA). **Hak akses per `jenis` ditegakkan lewat `AksesLaporan` — sama dengan endpoint data JSON** (SEC-04, #391): di luar peran laporan asal → **403**, mis. `ADMIN_SEKOLAH` pada `KERUGIAN_STOK`/`STOK`/`KARTU_STOK`/`MUTASI_STOK`/`BARANG_MASUK`/`SETORAN_TU`, atau `KEPSEK` pada `STOK`/`BARANG_MASUK`/`SETORAN_TU`/`KARTU_STOK`/`MUTASI_STOK`/`PEMBATALAN`/`PER_SISWA`. **Isi sel memakai label bahasa manusia**, bukan nama enum/kode sistem — mis. `Barang Masuk`, `Sukses`, `Cocok`, `Debit (Keluar)` — diterjemahkan `LabelLaporan` di lapis ekspor saja; JSON API tidak berubah (#486) |
 
-> **`JenisLaporan` (17 jenis ekspor):** `PENJUALAN`, `PENJUALAN_ITEM`,
+> **`JenisLaporan` (18 jenis ekspor):** `PENJUALAN`, `PENJUALAN_ITEM`,
 > `PENJUALAN_KATEGORI`, `SALDO_MENGENDAP`, `REKONSILIASI`, `STOK`,
 > `KERUGIAN_STOK`, `BARANG_MASUK`, `PEMBATALAN`,
 > `PENJUALAN_TITIK`, `PENJUALAN_PETUGAS`, `PENJUALAN_KASIR`, `KARTU_STOK`,
-> `SETORAN_TU`, `PER_SISWA`, `RIWAYAT_TRANSAKSI`, `KOREKSI_SALDO`.
+> `MUTASI_STOK`, `SETORAN_TU`, `PER_SISWA`, `RIWAYAT_TRANSAKSI`, `KOREKSI_SALDO`.
 > `KOREKSI_SALDO` = penyesuaian/koreksi saldo bendahara, filter `tanggal`/`siswaId`
 > sama seperti `GET /api/saldo/koreksi`; `tanggal` kosong = semua periode (#494).
+> `MUTASI_STOK` = riwayat mutasi stok **lintas menu** (pasangan
+> `GET /api/stok/riwayat`, #498): `menuId` opsional (kosong = semua menu),
+> `tanggal`/`dari`/`sampai` kosong = **seluruh periode** (label "Semua Periode"),
+> kolom tambahan `Menu` dibanding `KARTU_STOK`, dan ditulis mengalir per halaman
+> 500 baris (batas `kantin.laporan.ekspor-baris-maks` tetap berlaku).
 > Kepsek hanya boleh mengekspor: `PENJUALAN`, `PENJUALAN_ITEM`,
 > `PENJUALAN_KATEGORI`, `PENJUALAN_TITIK`, `PENJUALAN_PETUGAS`,
 > `PENJUALAN_KASIR`, `SALDO_MENGENDAP`, `REKONSILIASI`, `KERUGIAN_STOK`,
@@ -377,9 +382,9 @@
 
 | Modul | Endpoint (rencana) | Blocker |
 |---|---|---|
-| ~~Laporan ekspor PDF~~ | **Tidak diperlukan** — PRD §9.5 hanya meminta ekspor **Excel `.xlsx`**, dan itu sudah ada (`GET /api/laporan/ekspor`, 17 jenis `JenisLaporan`). Q3 & Q5 sudah terjawab (tidak terkait PDF) | — |
+| ~~Laporan ekspor PDF~~ | **Tidak diperlukan** — PRD §9.5 hanya meminta ekspor **Excel `.xlsx`**, dan itu sudah ada (`GET /api/laporan/ekspor`, 18 jenis `JenisLaporan`). Q3 & Q5 sudah terjawab (tidak terkait PDF) | — |
 | Aktivasi & fee | toggle modul, fee platform | status dibaca (#42); **toggle tetap milik internal-be** (Q6) — bukan tugas kantin-be |
-| Top-up online | handler webhook **sudah ada** (`POST /api/webhook/{sumber}`); sisa = **aktivasi adapter/kredensial callback-be** | Q4 — kontrak isi permintaan (OPEN-QUESTIONS) |
+| Top-up online | **Belum ada endpoint** — jalur webhook masuk dihapus di skema v2 (#489/#497). Aturan saldo `SaldoTopUpService.topUpOnline(...)` sudah final & teruji tetapi hanya dipanggil tes; endpoint pengganti + kontrak Q4 dilacak di **#496** | Q4 — kontrak isi permintaan (OPEN-QUESTIONS) |
 
 > Lihat `MODULE-MAP.md` §1 untuk urutan fase & `OPEN-QUESTIONS.md` untuk Q1–Q7.
 > **Catatan (2026-10-12):** 6 adapter REST integrasi nyata sudah ada di
