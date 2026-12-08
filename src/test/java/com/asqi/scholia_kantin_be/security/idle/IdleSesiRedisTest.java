@@ -77,7 +77,7 @@ class IdleSesiRedisTest {
     @DisplayName("satu round-trip: skrip dipanggil sekali dengan batas & TTL")
     void satuRoundTrip() {
         when(claims.getExpiration()).thenReturn(new Date(System.currentTimeMillis() + 600_000));
-        when(redis.execute(any(), anyList(), any(), any(), any())).thenReturn(1L);
+        when(redis.execute(any(), anyList(), any(), any(), any(), any())).thenReturn(1L);
 
         assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
 
@@ -87,12 +87,15 @@ class IdleSesiRedisTest {
         var sekarang = org.mockito.ArgumentCaptor.forClass(String.class);
         var batas = org.mockito.ArgumentCaptor.forClass(String.class);
         var ttl = org.mockito.ArgumentCaptor.forClass(String.class);
+        var usia = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(redis, times(1)).execute(any(), kunci.capture(), sekarang.capture(),
-                batas.capture(), ttl.capture());
+                batas.capture(), ttl.capture(), usia.capture());
 
         assertThat(kunci.getValue()).containsExactly("idle:admin:abc-123");
         assertThat(Long.parseLong(batas.getValue())).isEqualTo(120_000L);
         assertThat(Long.parseLong(ttl.getValue())).isBetween(599_000L, 600_000L);
+        // ARGV[4] = usia token sejak iat (issue #506).
+        assertThat(Long.parseLong(usia.getValue())).isNotNegative();
         verify(metrik, never()).ditolak();
         verify(metrik, never()).failOpen();
     }
@@ -100,7 +103,7 @@ class IdleSesiRedisTest {
     @Test
     @DisplayName("skrip menjawab 0 (idle) → ditolak dan metrik ditolak naik")
     void idleDitolak() {
-        when(redis.execute(any(), anyList(), any(), any(), any())).thenReturn(0L);
+        when(redis.execute(any(), anyList(), any(), any(), any(), any())).thenReturn(0L);
 
         assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isFalse();
         verify(metrik).ditolak();
@@ -109,7 +112,7 @@ class IdleSesiRedisTest {
     @Test
     @DisplayName("Redis mati → fail-open, sesi dianggap aktif, metrik fail-open naik")
     void redisMatiFailOpen() {
-        when(redis.execute(any(), anyList(), any(), any(), any()))
+        when(redis.execute(any(), anyList(), any(), any(), any(), any()))
                 .thenThrow(new RuntimeException("down"));
 
         assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
@@ -120,23 +123,23 @@ class IdleSesiRedisTest {
     @DisplayName("tanpa exp, TTL memakai cadangan 24 jam")
     void tanpaExpTtlCadangan() {
         when(claims.getExpiration()).thenReturn(null);
-        when(redis.execute(any(), anyList(), any(), any(), any())).thenReturn(1L);
+        when(redis.execute(any(), anyList(), any(), any(), any(), any())).thenReturn(1L);
 
         sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN);
 
         var ttl = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(redis).execute(any(), anyList(), anyString(), anyString(), ttl.capture());
+        verify(redis).execute(any(), anyList(), anyString(), anyString(), ttl.capture(), anyString());
         assertThat(Long.parseLong(ttl.getValue())).isEqualTo(24L * 60 * 60 * 1000);
     }
 
     @Test
     @DisplayName("cek latar belakang: satu round-trip, tidak menaikkan metrik")
     void cekLatarBelakangSatuRoundTrip() {
-        when(redis.execute(any(), anyList(), any(), any(), any())).thenReturn(1L);
+        when(redis.execute(any(), anyList(), any(), any(), any(), any())).thenReturn(1L);
 
         assertThat(sesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
 
-        verify(redis, times(1)).execute(any(), anyList(), any(), any(), any());
+        verify(redis, times(1)).execute(any(), anyList(), any(), any(), any(), any());
         verify(metrik, never()).ditolak();
         verify(metrik, never()).failOpen();
     }
@@ -144,7 +147,7 @@ class IdleSesiRedisTest {
     @Test
     @DisplayName("cek latar belakang saat idle → ditolak dan metrik ditolak naik")
     void cekLatarBelakangIdleDitolak() {
-        when(redis.execute(any(), anyList(), any(), any(), any())).thenReturn(0L);
+        when(redis.execute(any(), anyList(), any(), any(), any(), any())).thenReturn(0L);
 
         assertThat(sesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).isFalse();
         verify(metrik).ditolak();
@@ -153,10 +156,38 @@ class IdleSesiRedisTest {
     @Test
     @DisplayName("cek latar belakang saat Redis mati → fail-open")
     void cekLatarBelakangRedisMatiFailOpen() {
-        when(redis.execute(any(), anyList(), any(), any(), any()))
+        when(redis.execute(any(), anyList(), any(), any(), any(), any()))
                 .thenThrow(new RuntimeException("down"));
 
         assertThat(sesi.periksaTanpaSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
         verify(metrik).failOpen();
+    }
+
+    @Test
+    @DisplayName("#506: usia token (sejak iat) dikirim ke skrip, bukan hanya batas & TTL")
+    void usiaTokenDikirim() {
+        long iat = System.currentTimeMillis() - 45_000L;
+        when(claims.getIssuedAt()).thenReturn(new Date(iat));
+        when(claims.getExpiration()).thenReturn(new Date(System.currentTimeMillis() + 600_000));
+        when(redis.execute(any(), anyList(), any(), any(), any(), any())).thenReturn(1L);
+
+        assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
+
+        var usia = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(redis).execute(any(), anyList(), any(), any(), any(), usia.capture());
+        assertThat(Long.parseLong(usia.getValue())).isBetween(45_000L, 60_000L);
+    }
+
+    @Test
+    @DisplayName("#506: token tanpa iat → usia 0 (tidak menolak token sah karena klaim opsional hilang)")
+    void tanpaIatUsiaNol() {
+        when(claims.getIssuedAt()).thenReturn(null);
+        when(redis.execute(any(), anyList(), any(), any(), any(), any())).thenReturn(1L);
+
+        assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
+
+        var usia = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(redis).execute(any(), anyList(), any(), any(), any(), usia.capture());
+        assertThat(usia.getValue()).isEqualTo("0");
     }
 }
