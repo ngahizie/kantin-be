@@ -203,6 +203,16 @@ request **429** ⇒ kantin berhenti melayani.
 
 - [ ] `/actuator/health` hijau
 - [ ] Metrik Prometheus terekspos & ter-scrape (`docs/OBSERVABILITY.md`)
+- [ ] **WAJIB staging/produksi:** `REDIS_HEALTH_ENABLED=true` (dev: biarkan `false`).
+      Tanpa ini Redis mati **tidak** mengubah status instance, sehingga orchestrator
+      tidak me-restart/menggeser trafik dan gangguan Redis hanya terlihat dari alert
+      Prometheus (#505). Nilai default `false` hanya untuk dev tanpa Redis.
+- [ ] **WAJIB staging/produksi:** alert terpasang **dan teruji menyala**:
+      `ratelimit_bypass_total{reason="redis_error"} > 0` dan
+      `integrasi_fail_open_total{adapter="token_blacklist"} > 0`
+      (`docs/OBSERVABILITY.md` §4). Status repo ini: metrik sudah terverifikasi
+      terekspos, tetapi **alert belum pernah diuji menyala** — lihat
+      `docs/OBSERVABILITY.md` §4 "Status verifikasi alert".
 - [ ] Log **tidak** memuat rahasia (token, secret, PII)
 
 ## G. Verifikasi pasca-deploy
@@ -212,6 +222,9 @@ request **429** ⇒ kantin berhenti melayani.
 - [ ] `POST /api/internal/topup-online` berhasil dengan signature sah (top-up online naik sekali), dan callback duplikat (`refId` sama) dibalas `200` dengan `idempotentReplay=true` tanpa menambah saldo (#496)
 - [ ] ~~Webhook top-up online terverifikasi E2E~~ — **N/A**: endpoint webhook dihapus di skema v2 (issue #489); digantikan endpoint internal di atas
 - [ ] Endpoint internal (admin-be cek UID Kartu Tamu) berhasil dengan signature sah
+- [ ] **Uji Redis mati di staging** (`REDIS_HEALTH_ENABLED=true`): `/actuator/health`
+      berubah **DOWN**/`503`, instance di-restart atau trafik digeser, lalu Redis
+      dinyalakan kembali dan health pulih (#505)
 
 ## H. Sign-off
 
