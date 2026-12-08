@@ -131,6 +131,9 @@ request **429** ⇒ kantin berhenti melayani.
       (15 menit), dihitung sejak pengguna masuk dan sesi terautentikasi pertama.
       Auto-logout berlaku untuk semua peran, termasuk kasir. Uji dengan diam
       selama batas tersebut lalu pastikan request berikutnya kembali 401.
+- [ ] `REDIS_PASSWORD` terisi di staging/produksi. Aplikasi **menolak start** bila
+      kosong dan lingkungan bukan dev lokal (profil `local`/`test`/`demo`/`loadtest`
+      **dan** host Redis loopback) — `PemeriksaRedis`, issue #501.
 
 
 > ⚠️ **Jangan menyalin `KANTIN_RATE_LIMIT_ENABLED=false`.** Nilai itu hanya dipakai
