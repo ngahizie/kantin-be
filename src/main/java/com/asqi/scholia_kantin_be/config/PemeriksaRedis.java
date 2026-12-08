@@ -8,8 +8,6 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
-import java.util.Locale;
-import java.util.Set;
 
 /**
  * Penjaga startup Redis: tolak start bila {@code REDIS_PASSWORD} kosong di
@@ -29,10 +27,18 @@ import java.util.Set;
  * Gejalanya senyap: aplikasi tetap melayani request. Penjaga ini mengubahnya
  * menjadi kegagalan start yang menyebut variabel penyebabnya.
  *
- * <p><b>Kapan boleh kosong:</b> hanya bila seluruh profil aktif adalah profil dev
- * ({@code local}/{@code test}/{@code demo}/{@code loadtest}) <b>dan</b> host Redis
- * menunjuk mesin sendiri. Syarat host ini penting: deployment produksi yang lupa
- * mengganti profil tetap diperiksa, mengikuti pola {@link PemeriksaTlsDatabase}.
+ * <p><b>Kapan boleh kosong (opt-in eksplisit, bukan tebakan):</b> hanya bila
+ * {@code kantin.redis.izinkan-tanpa-password=true}. Nilai itu <b>default
+ * {@code false}</b> dan hanya dipasang untuk dev/uji
+ * ({@code application-local.properties.example}, {@code pom.xml} surefire/failsafe).
+ *
+ * <p><b>Kenapa bukan inferensi profil/host:</b> {@code application.properties}
+ * menetapkan {@code spring.profiles.active=${SPRING_PROFILES_ACTIVE:local}},
+ * sehingga deployment produksi yang lupa menyetel {@code SPRING_PROFILES_ACTIVE}
+ * akan terlihat sebagai "profil dev". Bila Redis-nya juga di mesin yang sama
+ * ({@code REDIS_HOST} default {@code localhost}), inferensi profil+host justru
+ * meloloskan konfigurasi yang paling sering terjadi di lapangan. Opt-in eksplisit
+ * tidak bisa "kecelakaan aktif" — operator harus menuliskannya.
  */
 @Component
 @RequiredArgsConstructor
@@ -42,15 +48,11 @@ public class PemeriksaRedis {
     /** Properti password Redis yang diisi operator lewat {@code REDIS_PASSWORD}. */
     static final String PROPERTI_PASSWORD = "spring.data.redis.password";
 
-    /** Properti host Redis — dipakai untuk mengecualikan dev yang benar-benar lokal. */
+    /** Properti host Redis — hanya untuk pesan diagnosis, bukan penentu keputusan. */
     static final String PROPERTI_HOST = "spring.data.redis.host";
 
-    /** Profil dev, disamakan dengan penjaga TLS/peran database. */
-    static final Set<String> PROFIL_DEV = Set.of("local", "test", "demo", "loadtest");
-
-    /** Host yang menunjuk mesin sendiri (loopback). */
-    private static final Set<String> HOST_LOKAL = Set.of(
-            "localhost", "127.0.0.1", "::1", "[::1]", "0:0:0:0:0:0:0:1");
+    /** Opt-in eksplisit untuk mengizinkan start tanpa password (dev/uji saja). */
+    static final String PROPERTI_IZINKAN_TANPA_PASSWORD = "kantin.redis.izinkan-tanpa-password";
 
     private final Environment environment;
 
@@ -74,11 +76,11 @@ public class PemeriksaRedis {
             return;
         }
 
-        if (profilDev() && hostLokal(host)) {
-            log.warn("REDIS_PASSWORD kosong di profil dev {} + host lokal '{}': rate limit, "
+        if (izinkanTanpaPassword()) {
+            log.warn("REDIS_PASSWORD kosong, tetapi {} = true (profil={}, host='{}'): rate limit, "
                             + "blacklist token, dan sesi idle akan fail-open tanpa terlihat "
-                            + "(issue #501).",
-                    profilAktif(), host);
+                            + "(issue #501). Nilai ini hanya untuk dev/uji.",
+                    PROPERTI_IZINKAN_TANPA_PASSWORD, profilAktif(), host);
             return;
         }
 
@@ -88,8 +90,8 @@ public class PemeriksaRedis {
                         + "terlihat — request tetap dilayani, token yang sudah dicabut dianggap "
                         + "belum dicabut, dan auto-logout tidak berjalan "
                         + "(OWASP A02:2025/A10:2025, issue #501). Isi REDIS_PASSWORD di .env "
-                        + "(jangan dikosongkan). Start tanpa password hanya diizinkan untuk profil "
-                        + "dev (local/test/demo/loadtest) dengan host Redis loopback.");
+                        + "(jangan dikosongkan). Untuk dev/uji yang memang berjalan tanpa Redis, "
+                        + "set " + PROPERTI_IZINKAN_TANPA_PASSWORD + "=true secara eksplisit.");
     }
 
     /** Host Redis dari konfigurasi; default {@code localhost} seperti properti aplikasi. */
@@ -98,32 +100,14 @@ public class PemeriksaRedis {
         return (host == null || host.isBlank()) ? "localhost" : host.trim();
     }
 
-    /**
-     * {@code true} bila seluruh profil aktif adalah profil dev, atau tidak ada
-     * profil aktif sama sekali (konteks uji tanpa profil).
-     */
-    private boolean profilDev() {
-        String[] aktif = environment.getActiveProfiles();
-        if (aktif.length == 0) {
-            return true;
-        }
-        return Arrays.stream(aktif)
-                .allMatch(p -> PROFIL_DEV.stream().anyMatch(d -> d.equalsIgnoreCase(p)));
+    /** {@code true} hanya bila opt-in eksplisit diset {@code true}. */
+    private boolean izinkanTanpaPassword() {
+        return Boolean.TRUE.equals(environment.getProperty(
+                PROPERTI_IZINKAN_TANPA_PASSWORD, Boolean.class, Boolean.FALSE));
     }
 
     /** Nama profil aktif untuk pesan log/exception. */
     private String profilAktif() {
         return Arrays.toString(environment.getActiveProfiles());
-    }
-
-    /**
-     * {@code true} bila host menunjuk loopback ({@code localhost}, {@code 127.0.0.1},
-     * {@code ::1}). Case-insensitive; spasi tepi diabaikan.
-     *
-     * @param host nilai {@code spring.data.redis.host}
-     * @return {@code true} untuk host mesin sendiri
-     */
-    static boolean hostLokal(String host) {
-        return host != null && HOST_LOKAL.contains(host.trim().toLowerCase(Locale.ROOT));
     }
 }

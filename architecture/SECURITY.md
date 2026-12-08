@@ -170,14 +170,17 @@ Sesuai keputusan pilot di `docs/checklist-pra-rilis.md §D`, jalur infrastruktur
 > Jalur autentikasi & verifikasi mesin-ke-mesin (`/api/internal/**` dan `KantinJwtDecoder`) tetap **gagal-tertutup (*fail-closed*)** (§1, §5, §7) dan **tidak** tercakup pengecualian di atas. Jalur webhook sudah dihapus di skema v2, jadi tidak ada endpoint publik tanpa token yang perlu dikecualikan.
 
 > **Penjaga startup Redis (#501).** `PemeriksaRedis` memeriksa `REDIS_PASSWORD`
-> saat aplikasi siap. Bila kosong dan lingkungan bukan dev lokal — profil aktif
-> **bukan** hanya `local`/`test`/`demo`/`loadtest`, **atau** host Redis bukan
-> loopback — proses berhenti dengan pesan yang menyebut variabelnya. Tanpa ini,
-> password kosong membuat ketiga jalur di atas fail-open secara senyap: Spring
-> Data Redis tidak mengirim `AUTH` (`RedisPassword.of("")` = `none`) sehingga
-> setiap command dijawab `NOAUTH`. Syarat host loopback membuat deployment
-> produksi yang lupa mengganti profil tetap diperiksa (pola sama dengan
-> `PemeriksaTlsDatabase`).
+> saat aplikasi siap. Bila kosong dan opt-in `kantin.redis.izinkan-tanpa-password`
+> tidak diset `true`, proses berhenti dengan pesan yang menyebut variabelnya.
+> Tanpa ini, password kosong membuat ketiga jalur di atas fail-open secara
+> senyap: Spring Data Redis tidak mengirim `AUTH` (`RedisPassword.of("")` =
+> `none`) sehingga setiap command dijawab `NOAUTH`. Opt-in eksplisit dipakai
+> (bukan inferensi profil/host) karena `spring.profiles.active` default `local`
+> sehingga produksi yang lupa menyetel `SPRING_PROFILES_ACTIVE` terlihat sebagai
+> "profil dev" — dan dengan Redis di mesin yang sama (`REDIS_HOST=localhost`)
+> inferensi profil+host justru meloloskan konfigurasi yang paling sering terjadi.
+> Opt-in default `false`; hanya dev/uji yang menyalakannya
+> (`application-local.properties.example`, `pom.xml` surefire/failsafe).
 
 > **Shim login dev** (`DevLoginController` + `DevLoginLockout`, hanya `@Profile("local")` dengan `kantin.dev-login.enabled=true`) juga **tidak** termasuk pengecualian di atas. Sejak issue #479, setiap password salah dicatat juga di memori proses, sehingga lockout 5×/30 detik tetap berlaku per instance saat Redis mati dan kunci yang sedang aktif tidak hilang ketika Redis pulih. Yang hilang saat Redis mati hanya sifat lintas instance/restart, bukan batas percobaannya. Kunci memakai `IP + hash(username)`; ganti IP memulai hitungan baru (by design, didokumentasikan di `docs/dev-jwt-dummy.md`).
 - ~~**Webhook masuk diamankan (B34)**~~ — **dihapus di skema v2** (issue #489):

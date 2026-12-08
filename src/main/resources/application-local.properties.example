@@ -63,6 +63,11 @@ kantin.openapi.public=true
 spring.data.redis.host=localhost
 spring.data.redis.port=6379
 spring.data.redis.password=<GANTI_REDIS_PASSWORD>
+# Dev lokal yang berjalan TANPA Redis (mis. `mvnw spring-boot:run` tanpa
+# docker compose): aplikasi menolak start bila password kosong (#501).
+# Baris ini opt-in eksplisit untuk lokal saja — JANGAN disalin ke staging/produksi.
+# Saat aktif, rate limit, blacklist token, dan sesi idle berjalan fail-open.
+kantin.redis.izinkan-tanpa-password=true
 
 # --- MinIO (opsional di lokal) ---
 # MinIO lokal: docker run -p 9000:9000 -p 9001:9001 minio/minio server /data --console-address ":9001"

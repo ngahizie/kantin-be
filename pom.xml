@@ -371,6 +371,10 @@
 				<configuration>
 					<systemPropertyVariables>
 						<api.version>${docker.api.version}</api.version>
+						<!-- #501: IT memakai Redis Testcontainer tanpa requirepass, jadi
+						     opt-in ini wajib agar penjaga startup Redis tidak menggagalkan
+						     konteks uji. Produksi tetap default false. -->
+						<kantin.redis.izinkan-tanpa-password>true</kantin.redis.izinkan-tanpa-password>
 					</systemPropertyVariables>
 				</configuration>
 			</plugin>
@@ -398,6 +402,10 @@
 					<runOrder>alphabetical</runOrder>
 					<systemPropertyVariables>
 						<api.version>${docker.api.version}</api.version>
+						<!-- #501: IT memakai Redis Testcontainer tanpa requirepass, jadi
+						     opt-in ini wajib agar penjaga startup Redis tidak menggagalkan
+						     konteks uji. Produksi tetap default false. -->
+						<kantin.redis.izinkan-tanpa-password>true</kantin.redis.izinkan-tanpa-password>
 					</systemPropertyVariables>
 				</configuration>
 				<executions>
