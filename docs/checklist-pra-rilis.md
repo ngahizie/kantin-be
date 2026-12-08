@@ -131,6 +131,10 @@ request **429** ⇒ kantin berhenti melayani.
       (15 menit), dihitung sejak pengguna masuk dan sesi terautentikasi pertama.
       Auto-logout berlaku untuk semua peran, termasuk kasir. Uji dengan diam
       selama batas tersebut lalu pastikan request berikutnya kembali 401.
+- [ ] `REDIS_PASSWORD` terisi di staging/produksi. Aplikasi **menolak start**
+      bila kosong — `PemeriksaRedis` (#501). Satu-satunya cara lolos tanpa
+      password adalah opt-in `KANTIN_REDIS_IZINKAN_TANPA_PASSWORD=true`, yang
+      **tidak boleh** diset di staging/produksi.
 
 
 > ⚠️ **Jangan menyalin `KANTIN_RATE_LIMIT_ENABLED=false`.** Nilai itu hanya dipakai
