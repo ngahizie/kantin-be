@@ -7,7 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.data.redis.serializer.RedisSerializer;
 
@@ -25,7 +25,7 @@ import static org.mockito.Mockito.when;
 class RateLimiterRedisTest {
 
     @SuppressWarnings("unchecked")
-    private final RedisTemplate<String, Object> redis = mock(RedisTemplate.class);
+    private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
     private RateLimitProperties props;
     private RateLimiterRedis limiter;
 
