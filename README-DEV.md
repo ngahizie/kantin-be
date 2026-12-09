@@ -30,6 +30,38 @@ Yang jalan: **PostgreSQL 18** (`127.0.0.1:5432`, db `kantin_db`) dan **Redis 7**
 > password Redis yang sama di `application-local.properties`
 > (`spring.data.redis.password`).
 
+> **Override compose: port tetap wajib `127.0.0.1` (issue #504).** Beberapa mesin
+> dev memakai berkas override (`docker-compose.override.yml`,
+> `docker-compose.apps.yml`, biasanya di `_local-run/` yang berada **di luar
+> repo**). Ingat: `ports: !override` **mengganti** mapping, bukan menambah.
+> Menulis `"6379:6379"` di sana membuka Redis ke semua antarmuka dan membatalkan
+> pengamanan #434 — `requirepass` lalu menjadi satu-satunya penghalang bagi
+> perangkat lain di LAN/VPN. Tulis ulang dengan host loopback:
+>
+> ```yaml
+> services:
+>   redis:
+>     ports: !override
+>       - "127.0.0.1:6379:6379"
+>   postgres:
+>     ports: !override
+>       - "127.0.0.1:55432:5432"
+> ```
+>
+> Verifikasi di mesin itu — hasilnya harus `127.0.0.1`, bukan `0.0.0.0`:
+>
+> ```bash
+> docker port kantin-redis      # 6379/tcp -> 127.0.0.1:6379
+> docker port kantin-postgres   # 5432/tcp -> 127.0.0.1:55432
+> ```
+>
+> `ComposePortLoopbackTest` menjaga berkas compose yang **di-track** tetap
+> loopback (uji ini gagal bila ada `"6379:6379"` di repo). Berkas di `_local-run/`
+> tidak ter-track, jadi pemeriksaan `docker port` di atas tetap perlu dijalankan
+> per mesin — atau jalankan `bash scripts/cek-port-loopback.sh`, yang memeriksa
+> `kantin-redis` dan `kantin-postgres` sekaligus dan keluar dengan status 1 bila
+> ada port terbuka ke `0.0.0.0`.
+
 > **Sejak issue #433 (peran DB least-privilege):** container membuat **dua role**
 > lewat `scripts/peran-db/buat-peran.sql` — `kantin_owner` (DDL, dipakai Flyway)
 > dan `kantin_app` (DML saja, dipakai aplikasi). User `kantin` hanyalah role
