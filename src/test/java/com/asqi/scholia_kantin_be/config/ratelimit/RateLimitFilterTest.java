@@ -59,6 +59,8 @@ class RateLimitFilterTest {
 
         assertThat(res.getStatus()).isEqualTo(200);
         assertThat(res.getHeader("X-RateLimit-Limit")).isEqualTo("20");
+        // #508: hitungan 1 dari batas 20 → sisa 19.
+        assertThat(res.getHeader("X-RateLimit-Remaining")).isEqualTo("19");
     }
 
     @Test
@@ -160,6 +162,9 @@ class RateLimitFilterTest {
 
         assertThat(res.getStatus()).isEqualTo(429);
         assertThat(res.getHeader("Retry-After")).isEqualTo("60");
+        // #508: kuota habis → sisa 0 (tidak pernah negatif walau hitungan 99).
+        assertThat(res.getHeader("X-RateLimit-Limit")).isEqualTo("20");
+        assertThat(res.getHeader("X-RateLimit-Remaining")).isEqualTo("0");
         assertThat(res.getContentAsString()).contains("Terlalu banyak");
         verify(chain, never()).doFilter(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }

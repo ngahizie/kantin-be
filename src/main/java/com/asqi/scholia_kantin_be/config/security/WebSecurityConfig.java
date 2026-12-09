@@ -233,7 +233,11 @@ public class WebSecurityConfig {
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin",
                 "X-Request-Id", "X-Background-Poll"));
-        config.setExposedHeaders(List.of("X-Request-Id"));
+        // #508: header kuota rate limit hanya bisa dibaca FE (beda origin) bila
+        // diekspos di sini — tanpa ini browser menyembunyikannya walau server
+        // mengirimnya. Retry-After juga tidak termasuk safelisted response header.
+        config.setExposedHeaders(List.of("X-Request-Id", "X-RateLimit-Limit",
+                "X-RateLimit-Remaining", "Retry-After"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 
