@@ -126,6 +126,42 @@ groups:
           description: "Kegagalan koneksi ke layanan eksternal atau Redis memicu fallback fail-open. Periksa konektivitas adapter terkait."
 ```
 
+### Status verifikasi alert (issue #505)
+
+Yang **sudah** terbukti (2026-12-08, instance dev):
+
+- `GET /actuator/prometheus` (Bearer token) → `200`, dan series berikut ada:
+
+  ```
+  integrasi_fail_open_total{adapter="token_blacklist"} 0.0
+  integrasi_fail_open_total{adapter="aktivasi_cache"} 0.0
+  ratelimit_bypass_total{reason="disabled"} 0.0
+  ```
+
+  Artinya nama metrik & label yang dipakai aturan alert di atas **benar**.
+
+Yang **belum** terbukti: aturan alert belum pernah benar-benar menyala. Untuk
+mengujinya, di staging:
+
+1. Matikan Redis (`docker compose stop redis`) selama > 5 menit dengan traffic
+   berjalan, lalu periksa di Prometheus:
+
+   ```promql
+   sum by (reason) (increase(ratelimit_bypass_total[5m]))
+   sum by (adapter) (increase(integrasi_fail_open_total[5m]))
+   ```
+
+2. Pastikan alert `RateLimitBypassAktif` / `IntegrasiFailOpenAktif` berstatus
+   **firing** dan notifikasinya sampai ke kanal yang dituju.
+
+Catat hasilnya di checklist pra-rilis §F. Selama langkah ini belum dijalankan,
+statusnya **belum diverifikasi** — jangan dianggap alert sudah berfungsi.
+
+Catatan: `reason="redis_error"` baru muncul setelah kejadian pertama, jadi pada
+instance yang sehat series itu memang tidak ada. Aturan `increase(...) > 0` tetap
+benar (tidak ada data = tidak ada bypass), tetapi jangan menganggap "series tidak
+ada" sebagai tanda scrape gagal — periksa `up{job="kantin-be"}` untuk itu.
+
 ## 4a. Auto-logout idle (semua peran)
 
 Sesi idle diukur dari aktivitas terakhir yang tercatat di Redis. Nilai kunci
@@ -173,6 +209,13 @@ berkala (polling status sesi, heartbeat, atau refresh data berkala) lebih rapat
 dari batas idle, sesi tidak akan pernah kedaluwarsa. Sebelum menurunkan batas,
 pastikan tidak ada polling ber-JWT dengan interval di bawah batas tersebut, atau
 kecualikan endpoint polling dari penyegaran idle.
+
+**Kunci sesi hilang (issue #506):** bila Redis di-`FLUSHALL`, kena eviction, atau
+restart tanpa AOF, jejak sesi hilang. Sejak #506 skrip menolak token yang lebih
+tua dari batas idle ketika kunci tidak ada (fail-closed), jadi kejadian ini
+terlihat sebagai lonjakan `kantin_auth_idle_ditolak_total` bersamaan dengan
+`redis_keyspace_evicted_keys`/restart Redis — bukan sebagai sesi yang diam-diam
+diperpanjang.
 
 **Pencabutan sesi (issue #469):** `POST /api/auth/cabut` menghapus kunci
 `idle:<issuer>:<jti>` milik token yang dicabut, sehingga kunci tidak menumpuk

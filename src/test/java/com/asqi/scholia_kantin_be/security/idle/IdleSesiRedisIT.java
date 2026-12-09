@@ -47,6 +47,8 @@ class IdleSesiRedisIT {
         claims = mock(Claims.class);
         when(claims.get("jti", String.class)).thenReturn("uji-463");
         when(claims.getExpiration()).thenReturn(new Date(System.currentTimeMillis() + 60_000));
+        // Default: token baru (iat sekarang) — usia 0.
+        when(claims.getIssuedAt()).thenReturn(new Date(System.currentTimeMillis()));
     }
 
     private void hapusKunciUji() {
@@ -146,5 +148,27 @@ class IdleSesiRedisIT {
         sesi.hapus(claims, "tok", SumberToken.ADMIN);
 
         assertThat(redis.hasKey(KUNCI)).isFalse();
+    }
+
+    @Test
+    @DisplayName("#506: kunci hilang + token lebih tua dari batas idle → DITOLAK, kunci tidak dibuat ulang")
+    void kunciHilangTokenTuaDitolak() {
+        // Meniru FLUSHALL / eviction / restart Redis tanpa AOF: jejak sesi hilang.
+        hapusKunciUji();
+        when(claims.getIssuedAt()).thenReturn(new Date(System.currentTimeMillis() - 5_000L));
+
+        assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isFalse();
+        assertThat(redis.hasKey(KUNCI)).as("kunci tidak boleh dibuat ulang").isFalse();
+        assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isFalse();
+    }
+
+    @Test
+    @DisplayName("#506: kunci hilang + token masih muda → diterima dan kunci dibuat")
+    void kunciHilangTokenMudaDiterima() {
+        hapusKunciUji();
+        when(claims.getIssuedAt()).thenReturn(new Date(System.currentTimeMillis()));
+
+        assertThat(sesi.periksaDanSegarkan(claims, "tok", SumberToken.ADMIN)).isTrue();
+        assertThat(redis.hasKey(KUNCI)).isTrue();
     }
 }

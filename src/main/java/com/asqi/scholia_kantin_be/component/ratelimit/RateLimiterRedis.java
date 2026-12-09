@@ -4,7 +4,7 @@ import com.asqi.scholia_kantin_be.component.metrics.MetrikFailOpen;
 import com.asqi.scholia_kantin_be.config.ratelimit.RateLimitProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.serializer.GenericToStringSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
@@ -47,28 +47,28 @@ public class RateLimiterRedis {
     private static final DefaultRedisScript<Long> SCRIPT = new DefaultRedisScript<>(
             LUA_INCR_EXPIRE, Long.class);
 
-    private final RedisTemplate<String, Object> redisTemplate;
+    private final StringRedisTemplate redis;
     private final RateLimitProperties properties;
     private final MetrikFailOpen metrikFailOpen;
 
-    public RateLimiterRedis(RedisTemplate<String, Object> redisTemplate,
+    public RateLimiterRedis(StringRedisTemplate redis,
                             RateLimitProperties properties) {
-        this(redisTemplate, properties, (MetrikFailOpen) null);
+        this(redis, properties, (MetrikFailOpen) null);
     }
 
-    public RateLimiterRedis(RedisTemplate<String, Object> redisTemplate,
+    public RateLimiterRedis(StringRedisTemplate redis,
                             RateLimitProperties properties,
                             MetrikFailOpen metrikFailOpen) {
-        this.redisTemplate = redisTemplate;
+        this.redis = redis;
         this.properties = properties;
         this.metrikFailOpen = metrikFailOpen;
     }
 
     @Autowired
-    public RateLimiterRedis(RedisTemplate<String, Object> redisTemplate,
+    public RateLimiterRedis(StringRedisTemplate redis,
                             RateLimitProperties properties,
                             ObjectProvider<MetrikFailOpen> metrikFailOpenProvider) {
-        this(redisTemplate, properties, metrikFailOpenProvider.getIfAvailable());
+        this(redis, properties, metrikFailOpenProvider.getIfAvailable());
     }
 
     /**
@@ -91,7 +91,7 @@ public class RateLimiterRedis {
     public Hasil periksa(String kategori, String identitas, int batas) {
         String kunci = "rl:" + kategori + ":" + identitas;
         try {
-            Long n = redisTemplate.execute(SCRIPT, StringRedisSerializer.UTF_8,
+            Long n = redis.execute(SCRIPT, StringRedisSerializer.UTF_8,
                     new GenericToStringSerializer<>(Long.class),
                     List.of(kunci), String.valueOf(properties.getWindowSeconds()));
             long hitungan = n == null ? 1L : n;
