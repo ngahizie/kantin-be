@@ -302,4 +302,53 @@ class PemeriksaRedisTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("issue #502");
     }
+
+    // -------------------------------------------- guard TLS lewat URL (#502)
+
+    /**
+     * {@code spring.data.redis.url} menang atas {@code host}/{@code port}/{@code password}:
+     * Boot memakai URL apa adanya. Tanpa membaca URL, penjaga melihat host default
+     * {@code localhost} dan meloloskan plaintext ke host remote tanpa suara.
+     */
+    @Test
+    @DisplayName("URL redis:// ke host remote → DIGAGALKAN walau host=localhost")
+    void urlRemotePlaintextDitolak() {
+        MockEnvironment e = env("rahasia", "localhost");
+        e.setProperty(PemeriksaRedis.PROPERTI_URL, "redis://" + HOST_REMOTE + ":6379/0");
+        assertThatThrownBy(() -> new PemeriksaRedis(e).periksa())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(HOST_REMOTE)
+                .hasMessageContaining("issue #502");
+    }
+
+    @Test
+    @DisplayName("URL rediss:// ke host remote → lolos (TLS aktif lewat skema)")
+    void urlRedissBoleh() {
+        MockEnvironment e = env("rahasia", "localhost");
+        e.setProperty(PemeriksaRedis.PROPERTI_URL, "rediss://" + HOST_REMOTE + ":6380/0");
+        assertThatCode(() -> new PemeriksaRedis(e).periksa()).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("URL redis:// ke loopback → lolos (satu mesin)")
+    void urlLoopbackBoleh() {
+        MockEnvironment e = env("rahasia", null);
+        e.setProperty(PemeriksaRedis.PROPERTI_URL, "redis://127.0.0.1:6379/0");
+        assertThatCode(() -> new PemeriksaRedis(e).periksa()).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("hostDariUrl mengambil host; URL rusak diperlakukan non-loopback (fail-closed)")
+    void hostDariUrl() {
+        assertThat(PemeriksaRedis.hostDariUrl("redis://" + HOST_REMOTE + ":6379/0"))
+                .isEqualTo(HOST_REMOTE);
+        assertThat(PemeriksaRedis.hostDariUrl("rediss://pengguna:rahasia@" + HOST_REMOTE + ":6380"))
+                .isEqualTo(HOST_REMOTE);
+        assertThat(PemeriksaRedis.hostDariUrl("redis://127.0.0.1:6379")).isEqualTo("127.0.0.1");
+        assertThat(PemeriksaRedis.hostLokal(PemeriksaRedis.hostDariUrl("redis://localhost:6379/0")))
+                .isTrue();
+        // Teks rusak tidak boleh diam-diam jadi "localhost".
+        assertThat(PemeriksaRedis.hostLokal(PemeriksaRedis.hostDariUrl("bukan-url")))
+                .isFalse();
+    }
 }

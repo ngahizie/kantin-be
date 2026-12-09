@@ -49,7 +49,7 @@ Redis**. Dengan password itu penyerang dapat:
 | Kondisi | Perilaku |
 |---|---|
 | Host loopback (`localhost`, `127.0.0.1`, `::1`) | boleh plaintext (DEBUG) |
-| Host non-loopback + TLS aktif (`ssl.enabled=true` atau `ssl.bundle` diset) | lolos (INFO) |
+| Host non-loopback + TLS aktif (`ssl.enabled=true`, `ssl.bundle` diset, atau URL `rediss://`) | lolos (INFO) |
 | Host non-loopback + plaintext + opt-out eksplisit | lolos + WARN |
 | Host non-loopback + plaintext tanpa opt-out | **start gagal** (`IllegalStateException`) |
 
@@ -59,6 +59,12 @@ Properti terkait (`application.properties`):
 spring.data.redis.ssl.enabled=${REDIS_SSL_ENABLED:false}
 kantin.redis.izinkan-plaintext-non-lokal=${KANTIN_REDIS_IZINKAN_PLAINTEXT_NON_LOKAL:false}
 ```
+
+Bila deployment memakai `spring.data.redis.url`, properti itu **menang** atas
+`host`/`port`/`password` (Boot memakai URL apa adanya, dan skema `rediss://`
+memicu `useSsl()`). Penjaga membaca host dan skema dari URL: `redis://host-remote`
+tetap **ditolak**, `rediss://host-remote` lolos, dan URL yang tidak bisa dibaca
+diperlakukan sebagai host non-loopback (fail-closed).
 
 Penjaga **tidak** bisa membedakan "VPC privat satu host" dari "jaringan
 bersama"; karena itu default-nya menolak, dan pengecualian harus ditulis

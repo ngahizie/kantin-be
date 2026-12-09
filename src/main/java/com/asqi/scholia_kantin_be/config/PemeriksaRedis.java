@@ -77,6 +77,14 @@ public class PemeriksaRedis {
     static final String PROPERTI_IZINKAN_PLAINTEXT_NON_LOKAL =
             "kantin.redis.izinkan-plaintext-non-lokal";
 
+    /**
+     * URL Redis. Bila diset, Spring Boot <b>mengabaikan</b> host/port/password dan
+     * memakai isi URL — termasuk memanggil {@code useSsl()} untuk skema
+     * {@code rediss://}. Penjaga wajib membacanya, kalau tidak host dianggap
+     * {@code localhost} (default) dan plaintext ke host remote lolos tanpa suara.
+     */
+    static final String PROPERTI_URL = "spring.data.redis.url";
+
     /** Host yang menunjuk mesin sendiri sehingga plaintext masih wajar (#502). */
     private static final Set<String> HOST_LOKAL = Set.of(
             "localhost", "127.0.0.1", "::1", "[::1]", "0:0:0:0:0:0:0:1");
@@ -169,7 +177,8 @@ public class PemeriksaRedis {
                         + "jalur dapat memperoleh password lalu menghapus bl:* sehingga token yang "
                         + "sudah dicabut berlaku lagi (OWASP A04:2025, issue #502). Aktifkan "
                         + PROPERTI_SSL_ENABLED + "=true (tambahkan " + PROPERTI_SSL_BUNDLE
-                        + " untuk CA privat dan verifikasi hostname), atau — hanya bila host "
+                        + " untuk CA privat; verifikasi hostname TIDAK otomatis — lihat "
+                        + "docs/tls-redis.md §4), atau — hanya bila host "
                         + "terbukti satu VPC privat tanpa jaringan bersama — set "
                         + PROPERTI_IZINKAN_PLAINTEXT_NON_LOKAL + "=true secara eksplisit. Bila "
                         + "Redis berada di mesin yang sama, arahkan REDIS_HOST ke loopback.");
@@ -177,8 +186,32 @@ public class PemeriksaRedis {
 
     /** Host Redis dari konfigurasi; default {@code localhost} seperti properti aplikasi. */
     private String hostRedis() {
+        String url = environment.getProperty(PROPERTI_URL);
+        if (url != null && !url.isBlank()) {
+            return hostDariUrl(url);
+        }
         String host = environment.getProperty(PROPERTI_HOST);
         return (host == null || host.isBlank()) ? "localhost" : host.trim();
+    }
+
+    /**
+     * Ambil host dari {@code spring.data.redis.url} (mis. {@code redis://host:6379/0}).
+     *
+     * <p>URL yang tidak bisa dibaca mengembalikan teks mentahnya supaya diperlakukan
+     * sebagai host non-loopback — fail-closed, bukan diam-diam lolos sebagai
+     * {@code localhost}.
+     *
+     * @param url nilai {@code spring.data.redis.url}
+     * @return host hasil parse, atau teks mentah bila URL tidak valid
+     */
+    static String hostDariUrl(String url) {
+        String bersih = url.trim();
+        try {
+            String host = java.net.URI.create(bersih).getHost();
+            return (host == null || host.isBlank()) ? bersih : host;
+        } catch (IllegalArgumentException e) {
+            return bersih;
+        }
     }
 
     /** {@code true} hanya bila opt-in eksplisit diset {@code true}. */
@@ -203,7 +236,13 @@ public class PemeriksaRedis {
             return true;
         }
         String bundle = environment.getProperty(PROPERTI_SSL_BUNDLE);
-        return bundle != null && !bundle.isBlank();
+        if (bundle != null && !bundle.isBlank()) {
+            return true;
+        }
+        // Skema rediss:// membuat Boot memanggil useSsl() walau dua properti di atas
+        // kosong (LettuceConnectionConfiguration#customizeConfigurationFromUrl).
+        String url = environment.getProperty(PROPERTI_URL);
+        return url != null && url.trim().toLowerCase(Locale.ROOT).startsWith("rediss://");
     }
 
     /** Nama profil aktif untuk pesan log/exception. */
