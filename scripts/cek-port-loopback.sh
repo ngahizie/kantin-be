@@ -10,7 +10,8 @@
 #   bash scripts/cek-port-loopback.sh            # periksa kantin-redis & kantin-postgres
 #   bash scripts/cek-port-loopback.sh redis      # periksa satu container
 #
-# Keluar 0 = semua port loopback, 1 = ada yang terbuka, 2 = docker tak tersedia.
+# Keluar 0 = semua port loopback, 1 = ada yang terbuka ATAU container mati,
+# 2 = docker tak tersedia (skrip tidak pernah "lulus" tanpa memeriksa).
 
 set -uo pipefail
 
@@ -33,7 +34,15 @@ gagal=0
 for c in "${containers[@]}"; do
     keluaran=$(docker port "$c" 2>/dev/null)
     if [ -z "$keluaran" ]; then
-        echo "LEWATI $c: container tidak berjalan atau tidak mempublikasikan port."
+        # Container mati BUKAN lulus: port yang tidak dipublikasikan karena
+        # container berhenti berarti layanan sedang tidak tersedia, dan skrip
+        # ini tidak boleh melaporkan "semua terikat loopback" untuk kondisi itu.
+        if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
+            echo "MATI   $c: container ada tetapi tidak berjalan (jalankan 'docker compose up -d')." >&2
+        else
+            echo "HILANG $c: container tidak ada di mesin ini." >&2
+        fi
+        gagal=1
         continue
     fi
     while IFS= read -r baris; do
