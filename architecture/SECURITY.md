@@ -183,6 +183,20 @@ Sesuai keputusan pilot di `docs/checklist-pra-rilis.md §D`, jalur infrastruktur
 > Opt-in default `false`; hanya dev/uji yang menyalakannya
 > (`application-local.properties.example`, `pom.xml` surefire/failsafe).
 
+> **Topologi & TLS Redis (#502).** Keputusan: Redis **wajib** satu host/VPC
+> privat dengan aplikasi dan port tidak dipublikasikan; TLS **wajib** bila
+> koneksi melewati jaringan bersama. `PemeriksaRedis` menegakkannya saat start:
+> host non-loopback tanpa TLS **menggagalkan start** kecuali operator menulis
+> opt-out eksplisit `kantin.redis.izinkan-plaintext-non-lokal=true`. Tanpa TLS,
+> password Redis dan isi kunci (`rl:`, `bl:`, `idle:`) melintas plaintext;
+> penyerang yang menyadap jalur dapat menghapus `bl:*` sehingga token yang
+> sudah dicabut berlaku lagi. TLS tidak diaktifkan sekarang karena Redis hanya
+> diakses lewat loopback (`docker-compose.yml` mempublish `127.0.0.1:6379`),
+> sehingga manfaatnya nol sementara biaya sertifikat/healthcheck/exporter
+> nyata. Pemicu tinjau ulang: Redis keluar dari loopback atau naik dari pilot
+> satu sekolah. Resep TLS (termasuk jebakan verifikasi hostname di Lettuce)
+> ada di [`docs/tls-redis.md`](../docs/tls-redis.md).
+
 > **Sesi idle saat kunci Redis hilang (issue #506).** Skrip idle dulu memperlakukan
 > kunci yang tidak ada sebagai sesi baru dan langsung menulis cap waktu sekarang —
 > `FLUSHALL`, eviction, atau restart Redis tanpa AOF membuat **setiap** token
@@ -196,6 +210,34 @@ Sesuai keputusan pilot di `docs/checklist-pra-rilis.md §D`, jalur infrastruktur
 > auto-logout. Token tanpa klaim `iat` diperlakukan sebagai sesi baru agar tidak
 > ada jalur yang tiba-tiba menolak token sah karena klaim opsional hilang.
 >
+> **Shim login dev** (`DevLoginController` + `DevLoginLockout`, hanya `@Profile("local")` dengan `kantin.dev-login.enabled=true`) juga **tidak** termasuk pengecualian di atas. Sejak issue #479, setiap password salah dicatat juga di memori proses, sehingga lockout 5×/30 detik tetap berlaku per instance saat Redis mati dan kunci yang sedang aktif tidak hilang ketika Redis pulih. Yang hilang saat Redis mati hanya sifat lintas instance/restart, bukan batas percobaannya. Kunci memakai `IP + hash(username)`; ganti IP memulai hitungan baru (by design, didokumentasikan di `docs/dev-jwt-dummy.md`).
+- ~~**Webhook masuk diamankan (B34)**~~ — **dihapus di skema v2** (issue #489):
+  `/api/webhook/{sumber}`, `WebhookSignatureFilter`, `WebhookProperties`,
+  `KANTIN_WEBHOOK_*`, dan tabel `webhook_event` tidak ada lagi. Catatan historis
+  perbaikannya tetap di `architecture/BUGS-DITEMUKAN.md` B34. Top-up online
+  belum punya endpoint pengganti (`INTEGRATIONS.md` §5).
+- ✅ **Endpoint internal (mesin-ke-mesin, #29)** — `/api/internal/**` (mis. admin-be
+  cek UID Kartu Tamu untuk anti-tabrakan) diamankan `InternalSignatureFilter`
+  dengan **rahasia TERPISAH** `KANTIN_INTERNAL_SECRET` (kosong/disabled ⇒ 503,
+  gagal-tertutup) + anti-replay + allowlist IP opsional (kosong = allow-all,
+  pilihan sadar agar tidak memblokir admin-be). Rotasi memakai
+  `KANTIN_INTERNAL_SECRET_PREVIOUS`. Lihat
+  `docs/integrasi-anti-tabrakan-uid.md`.
+- ✅ **Peran DB least-privilege (SEC-02 / issue #433)** — runtime `kantin_app`
+  (hanya DML: `SELECT/INSERT/UPDATE/DELETE` + `USAGE` skema/sequence) dipisah
+  dari role migrasi `kantin_owner` (DDL). `PemeriksaPeranDatabase` **menggagalkan
+  start** pada profil non-dev bila `DB_USERNAME` superuser (default kini
+  `kantin_app`), password kosong, role migrasi sama dengan role runtime, atau
+  role runtime ternyata punya `SUPERUSER`/`CREATEROLE`/`CREATEDB`/`BYPASSRLS`/`CREATE`
+  pada skema `public`. Bukti: `scripts/cek-peran-db.sh`; panduan
+  `docs/database-role.md`. **RLS ditunda** (ADR-0014) — isolasi tenant masih
+  sepenuhnya di kode aplikasi sampai prasyaratnya terpenuhi.
+- ✅ **Audit lengkap** (B18) — `audit_log` ditulis untuk: top-up (tunai/online), refund transaksi, koreksi saldo,
+  barang masuk & pembaliknya, opname, **ubah harga jual** (`UBAH_HARGA_JUAL`), **blokir/buka kartu**
+  (`BLOKIR_KARTU`/`BUKA_BLOKIR_KARTU`), **blokir/buka item** (`BLOKIR_ITEM`/`BUKA_BLOKIR_ITEM`),
+  **ubah limit harian** (`SET_LIMIT_HARIAN`), perubahan pengaturan/kebijakan/titik kasir, dan
+  kartu tamu. Pastikan tiap service baru tetap memanggil `AuditLogger.catat`.
+
 > **Shim login dev** (`DevLoginController` + `DevLoginLockout`, hanya `@Profile("local")` dengan `kantin.dev-login.enabled=true`) juga **tidak** termasuk pengecualian di atas. Sejak issue #479, setiap password salah dicatat juga di memori proses, sehingga lockout 5×/30 detik tetap berlaku per instance saat Redis mati dan kunci yang sedang aktif tidak hilang ketika Redis pulih. Yang hilang saat Redis mati hanya sifat lintas instance/restart, bukan batas percobaannya. Kunci memakai `IP + hash(username)`; ganti IP memulai hitungan baru (by design, didokumentasikan di `docs/dev-jwt-dummy.md`).
 - ~~**Webhook masuk diamankan (B34)**~~ — **dihapus di skema v2** (issue #489):
   `/api/webhook/{sumber}`, `WebhookSignatureFilter`, `WebhookProperties`,

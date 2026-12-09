@@ -227,6 +227,41 @@ layanan SKOOLIA lain sampai `exp`. Ini batasan yang disetujui untuk pilot;
 pencabutan lintas aplikasi harus dikerjakan di penerbit token (`admin-be`), di
 luar repo ini.
 
+## 4b. Kapasitas memori Redis (issue #503)
+
+Redis berjalan dengan `--maxmemory 256mb --maxmemory-policy noeviction`
+(service `redis` di `docker-compose.yml`). Policy `noeviction` dipilih sadar:
+eviction kunci `bl:*` akan menghidupkan token yang sudah dicabut. Konsekuensinya,
+saat batas tercapai Redis **menolak tulis**, dan ketiga kontrol yang bergantung
+padanya berjalan fail-open (§4). Alert ini adalah peringatan dini satu-satunya.
+
+| Meter | Sumber | Arti |
+|---|---|---|
+| `redis_memory_used_bytes` | `redis_exporter` (`INFO memory`) | pemakaian saat ini |
+| `redis_memory_max_bytes` | `redis_exporter` | batas `maxmemory` |
+
+```promql
+# Rasio pemakaian terhadap batas
+redis_memory_used_bytes / redis_memory_max_bytes
+```
+
+```yaml
+      - alert: RedisMemoriHampirPenuh
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis > 80% dari maxmemory selama 10 menit (issue #503)"
+          description: "Dengan noeviction, Redis menolak tulis saat penuh sehingga rate limit, blacklist token, dan sesi idle fail-open. Periksa pertumbuhan kunci rl:* (satu kunci per identitas/IP) atau naikkan batas setelah memastikan RAM host cukup."
+```
+
+**Prasyarat yang belum ada di repo:** metrik ini **tidak** diekspos oleh
+`/actuator/prometheus` maupun `docker-compose.yml`. Alert baru menyala setelah
+`redis_exporter` (mis. `oliver006/redis_exporter`) dijalankan dan di-scrape —
+contoh job ada di §7 (dikomentari). Bila exporter tidak dipasang, anggap alert
+ini **belum aktif** dan pantau `INFO memory` dari luar Prometheus.
+
 ## 5. Konfigurasi
 
 | Properti | Default | Fungsi |
@@ -340,6 +375,11 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     static_configs:
       - targets: ['kantin-be:8082']
+  # Opsional — dibutuhkan alert kapasitas Redis (§4b, issue #503).
+  # Jalankan redis_exporter lebih dulu; belum ada di docker-compose.yml.
+  # - job_name: redis
+  #   static_configs:
+  #     - targets: ['redis-exporter:9121']
 ```
 
 Karena default-nya `KANTIN_METRICS_PUBLIC=false`, tambahkan `authorization`

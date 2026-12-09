@@ -135,6 +135,19 @@ request **429** ⇒ kantin berhenti melayani.
       bila kosong — `PemeriksaRedis` (#501). Satu-satunya cara lolos tanpa
       password adalah opt-in `KANTIN_REDIS_IZINKAN_TANPA_PASSWORD=true`, yang
       **tidak boleh** diset di staging/produksi.
+- [ ] **Topologi Redis (#502, WAJIB).** Redis berada di mesin/VPC privat yang
+      sama dengan aplikasi dan port-nya tidak dipublikasikan ke LAN/internet.
+      Redis di host lain **wajib TLS** (`REDIS_SSL_ENABLED=true` + CA). Plaintext
+      ke host non-loopback hanya boleh lewat opt-out eksplisit
+      `KANTIN_REDIS_IZINKAN_PLAINTEXT_NON_LOKAL=true` yang **dicatat di tiket
+      deploy**. `PemeriksaRedis` menolak start bila syarat ini tidak dipenuhi;
+      resep TLS ada di `docs/tls-redis.md`.
+- [ ] **Batas memori Redis (#503).** `--maxmemory 256mb` +
+      `--maxmemory-policy noeviction` terpasang (sudah ada di compose) dan
+      dibuktikan dengan `CONFIG GET maxmemory` ≠ 0. Alert
+      `RedisMemoriHampirPenuh` (`docs/OBSERVABILITY.md` §4b) aktif — **butuh
+      `redis_exporter`**; tanpa alert, Redis penuh membuat jalur fail-open
+      berjalan tanpa terlihat.
 
 
 > ⚠️ **Jangan menyalin `KANTIN_RATE_LIMIT_ENABLED=false`.** Nilai itu hanya dipakai
