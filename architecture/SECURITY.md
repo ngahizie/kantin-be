@@ -182,6 +182,20 @@ Sesuai keputusan pilot di `docs/checklist-pra-rilis.md §D`, jalur infrastruktur
 > Opt-in default `false`; hanya dev/uji yang menyalakannya
 > (`application-local.properties.example`, `pom.xml` surefire/failsafe).
 
+> **Topologi & TLS Redis (#502).** Keputusan: Redis **wajib** satu host/VPC
+> privat dengan aplikasi dan port tidak dipublikasikan; TLS **wajib** bila
+> koneksi melewati jaringan bersama. `PemeriksaRedis` menegakkannya saat start:
+> host non-loopback tanpa TLS **menggagalkan start** kecuali operator menulis
+> opt-out eksplisit `kantin.redis.izinkan-plaintext-non-lokal=true`. Tanpa TLS,
+> password Redis dan isi kunci (`rl:`, `bl:`, `idle:`) melintas plaintext;
+> penyerang yang menyadap jalur dapat menghapus `bl:*` sehingga token yang
+> sudah dicabut berlaku lagi. TLS tidak diaktifkan sekarang karena Redis hanya
+> diakses lewat loopback (`docker-compose.yml` mempublish `127.0.0.1:6379`),
+> sehingga manfaatnya nol sementara biaya sertifikat/healthcheck/exporter
+> nyata. Pemicu tinjau ulang: Redis keluar dari loopback atau naik dari pilot
+> satu sekolah. Resep TLS (termasuk jebakan verifikasi hostname di Lettuce)
+> ada di [`docs/tls-redis.md`](../docs/tls-redis.md).
+
 > **Shim login dev** (`DevLoginController` + `DevLoginLockout`, hanya `@Profile("local")` dengan `kantin.dev-login.enabled=true`) juga **tidak** termasuk pengecualian di atas. Sejak issue #479, setiap password salah dicatat juga di memori proses, sehingga lockout 5×/30 detik tetap berlaku per instance saat Redis mati dan kunci yang sedang aktif tidak hilang ketika Redis pulih. Yang hilang saat Redis mati hanya sifat lintas instance/restart, bukan batas percobaannya. Kunci memakai `IP + hash(username)`; ganti IP memulai hitungan baru (by design, didokumentasikan di `docs/dev-jwt-dummy.md`).
 - ~~**Webhook masuk diamankan (B34)**~~ — **dihapus di skema v2** (issue #489):
   `/api/webhook/{sumber}`, `WebhookSignatureFilter`, `WebhookProperties`,

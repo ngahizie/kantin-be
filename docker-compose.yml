@@ -70,6 +70,16 @@ services:
       - "yes"
       - --requirepass
       - ${REDIS_PASSWORD:?REDIS_PASSWORD-wajib-diisi}
+      # Batas memori (issue #503): tanpa ini Redis tumbuh sampai RAM host habis
+      # lalu di-OOM-kill, dan ketiga kontrol (rate limit, blacklist token, sesi
+      # idle) mati sekaligus. Policy noeviction SENGAJA dipilih: eviction kunci
+      # bl:* akan menghidupkan token yang sudah dicabut. Konsekuensinya Redis
+      # menolak tulis saat penuh (jalur fail-open), karena itu alert memori di
+      # docs/OBSERVABILITY.md §4b wajib ada.
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
     environment:
       TZ: Asia/Jakarta
       # Dipakai healthcheck. `$$` = escape compose agar dibaca shell container.
