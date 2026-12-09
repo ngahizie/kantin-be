@@ -49,15 +49,28 @@ public class IdleSesiRedis {
     /**
      * Cek + segarkan dalam satu langkah.
      *
-     * <p>ARGV[1] cap waktu sekarang, ARGV[2] batas idle (ms), ARGV[3] TTL (ms).
-     * Kembalian 1 = sesi aktif (kunci dibuat/disentuh), 0 = idle melewati batas
-     * (<b>tidak</b> disentuh, supaya request berikutnya tetap ditolak).
+     * <p>ARGV[1] cap waktu sekarang, ARGV[2] batas idle (ms), ARGV[3] TTL (ms),
+     * ARGV[4] usia token sejak {@code iat} (ms).
+     *
+     * <p><b>Kunci hilang bukan berarti sesi baru (issue #506).</b> Sebelumnya
+     * {@code FLUSHALL}, eviction, atau restart Redis tanpa AOF membuat setiap
+     * token mendapat jendela idle baru — token yang seharusnya sudah logout
+     * tetap diterima sampai {@code exp}. Sekarang token yang <b>lebih tua</b>
+     * dari batas idle dan tidak punya jejak sesi ditolak (fail-closed), sedangkan
+     * token yang masih muda (baru login / sesi pertama) tetap diterima.
+     *
+     * <p>Kembalian 1 = sesi aktif (kunci dibuat/disentuh), 0 = idle melewati
+     * batas (<b>tidak</b> disentuh, supaya request berikutnya tetap ditolak).
      */
     private static final String LUA = """
             local lama = redis.call('GET', KEYS[1])
             local sekarang = tonumber(ARGV[1])
             local batas = tonumber(ARGV[2])
+            local usia = tonumber(ARGV[4]) or 0
             if not lama then
+              if usia > batas then
+                return 0
+              end
               redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[3])
               return 1
             end
@@ -76,7 +89,11 @@ public class IdleSesiRedis {
             local lama = redis.call('GET', KEYS[1])
             local sekarang = tonumber(ARGV[1])
             local batas = tonumber(ARGV[2])
+            local usia = tonumber(ARGV[4]) or 0
             if not lama then
+              if usia > batas then
+                return 0
+              end
               redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[3])
               return 1
             end
@@ -141,11 +158,13 @@ public class IdleSesiRedis {
         String kunci = kunci(claims, token, sumber);
         long sekarang = System.currentTimeMillis();
         long ttl = Math.max(1, ttlPenyimpanan(claims).toMillis());
+        long usia = usiaToken(claims, sekarang);
         try {
             Long hasil = redis.execute(skrip, List.of(kunci),
                     String.valueOf(sekarang),
                     String.valueOf(batasIdle.toMillis()),
-                    String.valueOf(ttl));
+                    String.valueOf(ttl),
+                    String.valueOf(usia));
             // null tidak diharapkan dari skrip ini; diperlakukan fail-open.
             boolean aktif = hasil == null || hasil == 1L;
             if (!aktif && metrik != null) {
@@ -176,6 +195,16 @@ public class IdleSesiRedis {
         } catch (RuntimeException e) {
             log.warn("Hapus kunci sesi idle gagal (diabaikan): {}", e.getMessage());
         }
+    }
+
+    /**
+     * Usia token sejak {@code iat} (ms). {@code 0} bila klaim tidak ada —
+     * token tanpa {@code iat} diperlakukan sebagai sesi baru agar tidak ada
+     * jalur yang tiba-tiba menolak token sah hanya karena klaim opsional hilang.
+     */
+    private static long usiaToken(Claims claims, long sekarang) {
+        Date iat = claims == null ? null : claims.getIssuedAt();
+        return iat == null ? 0L : Math.max(0L, sekarang - iat.getTime());
     }
 
     /** Bentuk kunci Redis dari {@code jti} atau hash token. */

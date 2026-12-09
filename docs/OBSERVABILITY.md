@@ -210,6 +210,13 @@ dari batas idle, sesi tidak akan pernah kedaluwarsa. Sebelum menurunkan batas,
 pastikan tidak ada polling ber-JWT dengan interval di bawah batas tersebut, atau
 kecualikan endpoint polling dari penyegaran idle.
 
+**Kunci sesi hilang (issue #506):** bila Redis di-`FLUSHALL`, kena eviction, atau
+restart tanpa AOF, jejak sesi hilang. Sejak #506 skrip menolak token yang lebih
+tua dari batas idle ketika kunci tidak ada (fail-closed), jadi kejadian ini
+terlihat sebagai lonjakan `kantin_auth_idle_ditolak_total` bersamaan dengan
+`redis_keyspace_evicted_keys`/restart Redis — bukan sebagai sesi yang diam-diam
+diperpanjang.
+
 **Pencabutan sesi (issue #469):** `POST /api/auth/cabut` menghapus kunci
 `idle:<issuer>:<jti>` milik token yang dicabut, sehingga kunci tidak menumpuk
 sampai JWT kedaluwarsa. Endpoint ini terbuka untuk semua peran terautentikasi —

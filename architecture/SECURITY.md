@@ -166,6 +166,7 @@ Sesuai keputusan pilot di `docs/checklist-pra-rilis.md §D`, jalur infrastruktur
 | **Cache aktivasi modul** (`AktivasiModulFilter`) | Redis error saat baca/tulis cache `akt:modul:*` ⇒ lanjut cek `AktivasiModulService` | Gangguan cache tidak boleh menghentikan penegakan aktivasi | Fallback ke adapter `AktivasiModulPort`, JWT, RBAC, isolasi tenant | `integrasi_fail_open_total{adapter="aktivasi_cache"}` |
 | **Adapter aktivasi modul** (`AktivasiModulRestClient`) | Endpoint internal-be gagal / 4xx / 5xx ⇒ `diketahui=false` (modul dianggap aktif) | Kontrak/layanan internal-be tak tersedia tidak boleh melumpuhkan kantin (PRD §10) | Autentikasi endpoint internal HMAC + seluruh kontrol inti `kantin-be` | `integrasi_fail_open_total{adapter="aktivasi_modul"}` |
 | **Adapter cek UID siswa** (`UidSiswaRestClient`) | Endpoint admin-be gagal / 4xx / 5xx ⇒ kembalikan `null` ("tidak diketahui") | Integrasi tak siap tidak boleh menolak registrasi Kartu Tamu yang sah (Q7) | Keunikan UID lokal antar Kartu Tamu di DB `kantin_db`, RBAC admin, audit log | `integrasi_fail_open_total{adapter="uid_siswa"}` |
+| **Sesi idle** (`IdleSesiRedis`) | Redis error saat cek/segarkan ⇒ **fail-open** (sesi dianggap aktif). Kunci **hilang** (`FLUSHALL`/eviction/restart tanpa AOF) ⇒ token yang lebih tua dari batas idle **ditolak** (fail-closed, issue #506) | Auto-logout adalah kontrol keamanan: hilangnya jejak sesi tidak boleh menghidupkan kembali token yang seharusnya sudah logout | Verifikasi JWT RS256 + `exp`, blacklist token, RBAC `@PerluPeran`, isolasi tenant | `kantin_auth_idle_fail_open_total`, `kantin_auth_idle_ditolak_total` |
 
 > Jalur autentikasi & verifikasi mesin-ke-mesin (`/api/internal/**` dan `KantinJwtDecoder`) tetap **gagal-tertutup (*fail-closed*)** (§1, §5, §7) dan **tidak** tercakup pengecualian di atas. Jalur webhook sudah dihapus di skema v2, jadi tidak ada endpoint publik tanpa token yang perlu dikecualikan.
 
@@ -182,6 +183,19 @@ Sesuai keputusan pilot di `docs/checklist-pra-rilis.md §D`, jalur infrastruktur
 > Opt-in default `false`; hanya dev/uji yang menyalakannya
 > (`application-local.properties.example`, `pom.xml` surefire/failsafe).
 
+> **Sesi idle saat kunci Redis hilang (issue #506).** Skrip idle dulu memperlakukan
+> kunci yang tidak ada sebagai sesi baru dan langsung menulis cap waktu sekarang —
+> `FLUSHALL`, eviction, atau restart Redis tanpa AOF membuat **setiap** token
+> mendapat jendela idle baru, sehingga token yang seharusnya sudah logout karena
+> idle tetap diterima sampai `exp`. Sekarang skrip menerima usia token (sejak
+> `iat`) sebagai argumen dan **menolak** token yang lebih tua dari
+> `kantin.auth.idle-timeout-seconds` ketika tidak ada jejak sesi; token yang masih
+> muda (baru login, atau instance Redis baru dipakai) tetap diterima. Trade-off
+> yang disengaja: setelah Redis kehilangan data, sesi yang aktifnya lebih tua dari
+> batas idle harus login ulang — itu perilaku yang diinginkan untuk kontrol
+> auto-logout. Token tanpa klaim `iat` diperlakukan sebagai sesi baru agar tidak
+> ada jalur yang tiba-tiba menolak token sah karena klaim opsional hilang.
+>
 > **Shim login dev** (`DevLoginController` + `DevLoginLockout`, hanya `@Profile("local")` dengan `kantin.dev-login.enabled=true`) juga **tidak** termasuk pengecualian di atas. Sejak issue #479, setiap password salah dicatat juga di memori proses, sehingga lockout 5×/30 detik tetap berlaku per instance saat Redis mati dan kunci yang sedang aktif tidak hilang ketika Redis pulih. Yang hilang saat Redis mati hanya sifat lintas instance/restart, bukan batas percobaannya. Kunci memakai `IP + hash(username)`; ganti IP memulai hitungan baru (by design, didokumentasikan di `docs/dev-jwt-dummy.md`).
 - ~~**Webhook masuk diamankan (B34)**~~ — **dihapus di skema v2** (issue #489):
   `/api/webhook/{sumber}`, `WebhookSignatureFilter`, `WebhookProperties`,
