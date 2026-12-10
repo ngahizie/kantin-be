@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Buat berkas secret password Redis untuk compose (issue #522).
+#
+# Compose tidak lagi menerima password lewat `command:`/`--requirepass` (tampil
+# di `docker inspect` dan `ps`), tetapi dari berkas secret yang dibaca entrypoint
+# `docker/redis/mulai-redis.sh`. Skrip ini menyalin nilai REDIS_PASSWORD dari
+# .env ke berkas itu dengan izin 0600, dan menolak bila nilainya kosong.
+#
+# Pemakaian:
+#   bash scripts/siapkan-secret-redis.sh
+#   REDIS_PASSWORD_FILE=/jalur/lain bash scripts/siapkan-secret-redis.sh
+#
+# Berkas tujuan ada di .secrets/ (gitignored). Jangan pernah commit isinya.
+
+set -euo pipefail
+
+akar=$(cd "$(dirname "$0")/.." && pwd)
+berkas_env="${ENV_FILE:-$akar/.env}"
+tujuan="${REDIS_PASSWORD_FILE:-$akar/.secrets/redis_password}"
+
+if [ ! -f "$berkas_env" ]; then
+    echo "GAGAL: $berkas_env tidak ada. Salin dulu: cp .env.example .env" >&2
+    exit 1
+fi
+
+password=$(grep -E '^REDIS_PASSWORD=' "$berkas_env" | tail -1 | cut -d= -f2- | tr -d '\r' || true)
+
+if [ -z "${password}" ]; then
+    echo "GAGAL: REDIS_PASSWORD kosong atau tidak ada di $berkas_env." >&2
+    echo "Isi dulu nilainya, lalu jalankan skrip ini lagi." >&2
+    exit 1
+fi
+
+case "$password" in
+    *[[:space:]\"]*)
+        echo "GAGAL: REDIS_PASSWORD mengandung spasi, tab, atau tanda kutip (\")." >&2
+        echo "redis.conf tidak bisa memuat nilai seperti itu; ganti passwordnya." >&2
+        exit 1
+        ;;
+esac
+
+mkdir -p "$(dirname "$tujuan")"
+umask 077
+printf '%s' "$password" > "$tujuan"
+chmod 600 "$tujuan" 2>/dev/null || true
+
+echo "ok: $tujuan dibuat (0600, $(wc -c < "$tujuan" | tr -d ' ') byte)"
+echo "Isinya sama dengan REDIS_PASSWORD di $berkas_env. Berkas ini gitignored."

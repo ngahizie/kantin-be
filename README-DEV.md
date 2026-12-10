@@ -16,12 +16,24 @@ integrasi REST ke SKOOLIA (admin-be / mobile-be).
 cp .env.example .env       # WAJIB sekali di awal
 # isi DB_PASSWORD, SPRING_FLYWAY_PASSWORD & REDIS_PASSWORD di .env
 # — tanpa itu `up` akan gagal
+bash scripts/siapkan-secret-redis.sh   # buat .secrets/redis_password (0600)
 docker compose up -d
 docker compose ps          # pastikan postgres & redis "healthy"
 ```
 
 Yang jalan: **PostgreSQL 18** (`127.0.0.1:5432`, db `kantin_db`) dan **Redis 7**
-(`127.0.0.1:6379`, memakai `--requirepass` dari `REDIS_PASSWORD`).
+(`127.0.0.1:6379`, memakai `requirepass` dari berkas secret
+`.secrets/redis_password`).
+
+> **Sejak issue #522:** password Redis tidak lagi menjadi argumen proses.
+> Sebelumnya compose menjalankan `redis-server ... --requirepass <password>`,
+> sehingga nilainya terbaca di `docker inspect kantin-redis` dan di `ps` dalam
+> container. Sekarang entrypoint `docker/redis/mulai-redis.sh` membaca berkas
+> secret, menulis `redis.conf` di dalam container (mode 0600), lalu menjalankan
+> `redis-server <path-conf>` — yang terlihat hanya path. Kalau berkas secret
+> tidak ada atau kosong, container **menolak start** dengan pesan yang menyuruh
+> menjalankan `scripts/siapkan-secret-redis.sh`. Berkas secret itu gitignored;
+> jangan pernah menulis password langsung ke `docker-compose.yml`.
 
 > **Sejak issue #434:** tidak ada password default dan port hanya di-bind ke
 > `127.0.0.1` (tidak terekspos ke LAN). Tanpa `DB_PASSWORD` / `REDIS_PASSWORD`,
