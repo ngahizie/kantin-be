@@ -100,6 +100,33 @@ services:
       timeout: 3s
       retries: 10
 
+  # Exporter metrik Redis (issue #525, lanjutan #503). Tanpa ini alert
+  # RedisMemoriHampirPenuh tidak punya data: /actuator/prometheus tidak
+  # mengekspos metrik Redis, dan healthcheck tidak menutupnya karena `PING`
+  # tetap PONG saat noeviction penuh. Password dikirim lewat env
+  # (REDIS_PASSWORD), bukan argumen proses — pola #509.
+  redis-exporter:
+    # Varian -alpine dipilih karena image dasarnya scratch (tanpa shell), sehingga
+    # healthcheck berbasis wget tidak bisa dijalankan. Pin versi + varian.
+    image: oliver006/redis_exporter:v1.66.0-alpine
+    container_name: kantin-redis-exporter
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Jakarta
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD-wajib-diisi}
+    ports:
+      # Hanya loopback (#504): metrik tidak boleh terbuka ke LAN.
+      - "127.0.0.1:9121:9121"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9121/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   kantin_pgdata:
   kantin_redisdata:
