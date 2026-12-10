@@ -33,6 +33,12 @@ import java.io.IOException;
  * <p>Dijalankan <b>setelah</b> {@code JwtAuthTokenFilter} (order lebih rendah
  * prioritasnya) agar identitas sudah tersedia — namun tetap aman bila
  * belum login (memakai IP).
+ *
+ * <p><b>Header respons</b> (issue #508): {@code X-RateLimit-Limit} (batas
+ * kategori) dan {@code X-RateLimit-Remaining} (sisa kuota jendela berjalan,
+ * {@code 0} saat ditolak); pada 429 ditambah {@code Retry-After}. Ketiganya
+ * diekspos lewat CORS agar bisa dibaca FE. Jendela bersifat <b>fixed window</b>
+ * — lihat catatan burst di {@code SECURITY.md} §7.
  */
 @Component
 @Order(Ordered.LOWEST_PRECEDENCE - 10)
@@ -85,8 +91,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String identitas = identitasKlien(request);
         RateLimiterRedis.Hasil hasil = limiter.periksa(kategori.kode, identitas, kategori.batas(properties));
 
-        // Header standar agar klien tahu sisa kuota.
+        // Header standar agar klien tahu kuota (issue #508): batas + sisa.
         response.setHeader("X-RateLimit-Limit", String.valueOf(hasil.batas()));
+        response.setHeader("X-RateLimit-Remaining", String.valueOf(hasil.sisa()));
 
         if (!hasil.diizinkan()) {
             tolak(response);

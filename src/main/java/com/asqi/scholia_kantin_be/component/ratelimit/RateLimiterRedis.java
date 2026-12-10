@@ -79,6 +79,19 @@ public class RateLimiterRedis {
      * @param batas      batas yang dikonfigurasi
      */
     public record Hasil(boolean diizinkan, long hitungan, int batas) {
+
+        /**
+         * Sisa kuota pada jendela berjalan, tidak pernah negatif (issue #508).
+         *
+         * <p>Dipakai header {@code X-RateLimit-Remaining}. Saat fail-open
+         * {@code hitungan = 0} sehingga sisa = batas penuh; saat ditolak
+         * (hitungan melewati batas) sisa = 0.
+         *
+         * @return {@code max(0, batas - hitungan)}
+         */
+        public long sisa() {
+            return Math.max(0L, batas - hitungan);
+        }
     }
 
     /**

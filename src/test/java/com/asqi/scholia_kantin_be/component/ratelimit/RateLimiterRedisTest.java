@@ -134,4 +134,17 @@ class RateLimiterRedisTest {
                 .tag("reason", MetrikFailOpen.REASON_REDIS_ERROR).counter().count())
                 .isZero();
     }
+
+    @Test
+    @DisplayName("#508 — sisa kuota = batas - hitungan dan tidak pernah negatif")
+    void sisaKuota() {
+        // Masih di bawah batas: 3 dari 20 terpakai → sisa 17.
+        assertThat(new RateLimiterRedis.Hasil(true, 3, 20).sisa()).isEqualTo(17L);
+        // Tepat di batas: request ke-20 masih diizinkan, sisa 0.
+        assertThat(new RateLimiterRedis.Hasil(true, 20, 20).sisa()).isZero();
+        // Melewati batas (ditolak): sisa tetap 0, bukan negatif.
+        assertThat(new RateLimiterRedis.Hasil(false, 99, 20).sisa()).isZero();
+        // Fail-open (Redis mati): hitungan 0 → klien melihat kuota penuh.
+        assertThat(new RateLimiterRedis.Hasil(true, 0, 60).sisa()).isEqualTo(60L);
+    }
 }

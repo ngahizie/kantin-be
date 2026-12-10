@@ -149,11 +149,28 @@ deteksi anomali A09.
   kasir/POS, read-only); biaya kuerinya dibatasi di service — maksimal 100
   `siswaIds` per permintaan. **Gagal-terbuka** default (`kantin.rate-limit.fail-closed=false`):
   Redis mati ⇒ request tetap dilayani agar kantin tidak lumpuh. Balas **429** +
-  `Retry-After` + `X-RateLimit-Limit`.
+  `Retry-After`, dan setiap respons membawa `X-RateLimit-Limit` (batas kategori)
+  + `X-RateLimit-Remaining` (sisa kuota jendela berjalan; `0` saat ditolak).
+  Ketiganya diekspos lewat CORS agar bisa dibaca FE (#508).
 - ✅ **Cabut token (blacklist Redis)** (B28) — `POST /api/auth/cabut` (admin/TU).
   Token disimpan sebagai SHA-256 (bukan mentah) dengan TTL = sisa umur token.
   Filter menolak token tercabut **setelah** signature valid. **Gagal-terbuka**: Redis
   mati ⇒ token dianggap belum dicabut (gangguan infra tidak melumpuhkan kantin).
+
+> **Fixed window: batas burst & keputusan sliding window (issue #508).** Jendela
+> rate limit bersifat **fixed window** (`kantin.rate-limit.window-seconds`, default
+> 60 dtk) dan dihitung atomik di Redis (INCR + EXPIRE dalam satu skrip Lua).
+> Konsekuensi yang perlu diketahui operator: pada detik peralihan jendela klien
+> bisa mengirim hingga **≈2× batas** (sisa jendela lama + jendela baru) — untuk
+> `auth` (20/menit) berarti 40 request, untuk mutasi sensitif (60/menit) 120
+> request. Keputusan: **tetap fixed window**, tidak pindah ke sliding window/log,
+> dengan alasan (1) filter ini jalan di setiap request kasir sehingga biaya
+> tambahan harus nol — satu round-trip Redis dan satu skrip; (2) burst sudah
+> dikompensasi batas lebih ketat untuk jalur bernilai uang (`/api/internal` ikut
+> `sensitif` sejak #496) sementara kontrol utamanya tetap HMAC/JWT; (3) klien
+> dapat menghindari burst memakai `X-RateLimit-Remaining` tanpa mengubah
+> algoritme server. Bila kelak butuh ketepatan jendela, opsi termurah adalah
+> *sliding window counter* (dua jendela berbobot) yang masih satu round-trip.
 
 ### 7.1 Keputusan Fail-Open per Jalur (issue #439)
 
