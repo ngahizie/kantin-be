@@ -155,6 +155,12 @@ request **429** ⇒ kantin berhenti melayani.
       tidak memuat `-a`, dan
       `docker inspect kantin-redis --format '{{.State.Health.Status}}'` bernilai
       `healthy`.
+- [ ] **Alert kapasitas Redis benar-benar aktif (#525).** Service
+      `redis-exporter` jalan dan ter-scrape, metrik terbaca, dan aturan alert
+      **terbukti menyala** (bukan hanya terpasang). Bukti:
+      `curl -s 127.0.0.1:9121/metrics | grep '^redis_memory_max_bytes'` = `2.68435456e+08`
+      (bukan `0`), lalu `curl -s :9090/api/v1/alerts` menampilkan
+      `RedisMemoriHampirPenuh` dengan `state=firing` saat pemakaian > 80%.
 
 
 > ⚠️ **Jangan menyalin `KANTIN_RATE_LIMIT_ENABLED=false`.** Nilai itu hanya dipakai

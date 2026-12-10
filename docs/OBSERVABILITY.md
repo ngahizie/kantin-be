@@ -256,11 +256,22 @@ redis_memory_used_bytes / redis_memory_max_bytes
           description: "Dengan noeviction, Redis menolak tulis saat penuh sehingga rate limit, blacklist token, dan sesi idle fail-open. Periksa pertumbuhan kunci rl:* (satu kunci per identitas/IP) atau naikkan batas setelah memastikan RAM host cukup."
 ```
 
-**Prasyarat yang belum ada di repo:** metrik ini **tidak** diekspos oleh
-`/actuator/prometheus` maupun `docker-compose.yml`. Alert baru menyala setelah
-`redis_exporter` (mis. `oliver006/redis_exporter`) dijalankan dan di-scrape —
-contoh job ada di §7 (dikomentari). Bila exporter tidak dipasang, anggap alert
-ini **belum aktif** dan pantau `INFO memory` dari luar Prometheus.
+**Prasyarat — sekarang sudah ada di repo (#525):** metrik ini **tidak** diekspos
+oleh `/actuator/prometheus`, jadi service `redis-exporter`
+(`oliver006/redis_exporter`, port `127.0.0.1:9121`) ditambahkan ke
+`docker-compose.yml` dan job scrape di §7 sudah diaktifkan. Password dikirim
+lewat env `REDIS_PASSWORD`, bukan argumen proses (#509).
+
+Verifikasi cepat:
+
+```bash
+docker compose up -d redis-exporter
+curl -s 127.0.0.1:9121/metrics | grep -E '^redis_memory_(used|max)_bytes'
+# redis_memory_max_bytes 2.68435456e+08  (= 256 MB; 0 berarti maxmemory tidak terbaca)
+```
+
+Bila exporter tidak berjalan, anggap alert ini **belum aktif** dan pantau
+`INFO memory` dari luar Prometheus.
 
 ## 5. Konfigurasi
 
@@ -375,11 +386,12 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     static_configs:
       - targets: ['kantin-be:8082']
-  # Opsional — dibutuhkan alert kapasitas Redis (§4b, issue #503).
-  # Jalankan redis_exporter lebih dulu; belum ada di docker-compose.yml.
-  # - job_name: redis
-  #   static_configs:
-  #     - targets: ['redis-exporter:9121']
+  # Metrik kapasitas Redis (§4b, issue #503/#525). Service `redis-exporter`
+  # ada di docker-compose.yml; tanpa job ini alert RedisMemoriHampirPenuh
+  # tidak punya data.
+  - job_name: redis
+    static_configs:
+      - targets: ['redis-exporter:9121']
 ```
 
 Karena default-nya `KANTIN_METRICS_PUBLIC=false`, tambahkan `authorization`
