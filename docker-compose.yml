@@ -82,15 +82,20 @@ services:
       - noeviction
     environment:
       TZ: Asia/Jakarta
-      # Dipakai healthcheck. `$$` = escape compose agar dibaca shell container.
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD-wajib-diisi}
+      # Kredensial healthcheck (issue #509): redis-cli membaca REDISCLI_AUTH
+      # sendiri, sehingga password TIDAK pernah menjadi argumen proses
+      # (`redis-cli -a ...` terlihat di `ps` dan crash dump). `:?` menjaga
+      # fail-fast bila REDIS_PASSWORD kosong.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD-wajib-diisi}
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
       - kantin_redisdata:/data
     healthcheck:
-      # Setelah requirepass aktif, redis-cli butuh AUTH.
-      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      # Tanpa `-a`: AUTH datang dari REDISCLI_AUTH di atas (#509). Tidak ada
+      # password di baris perintah, jadi `ps` di dalam container tidak
+      # memperlihatkannya. `--no-auth-warning` tidak diperlukan lagi.
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10

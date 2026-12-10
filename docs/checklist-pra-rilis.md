@@ -148,6 +148,13 @@ request **429** ⇒ kantin berhenti melayani.
       `RedisMemoriHampirPenuh` (`docs/OBSERVABILITY.md` §4b) aktif — **butuh
       `redis_exporter`**; tanpa alert, Redis penuh membuat jalur fail-open
       berjalan tanpa terlihat.
+- [ ] **Kredensial healthcheck Redis (#509).** Healthcheck memakai
+      `REDISCLI_AUTH` dari environment container, **bukan** `redis-cli -a`, agar
+      password tidak tampil sebagai argumen proses (`ps`, crash dump). Bukti:
+      `docker inspect kantin-redis --format '{{json .Config.Healthcheck.Test}}'`
+      tidak memuat `-a`, dan
+      `docker inspect kantin-redis --format '{{.State.Health.Status}}'` bernilai
+      `healthy`.
 
 
 > ⚠️ **Jangan menyalin `KANTIN_RATE_LIMIT_ENABLED=false`.** Nilai itu hanya dipakai
