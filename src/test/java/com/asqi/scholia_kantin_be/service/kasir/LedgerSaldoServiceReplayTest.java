@@ -9,6 +9,7 @@ import com.asqi.scholia_kantin_be.model.MutasiSaldo;
 import com.asqi.scholia_kantin_be.model.Saldo;
 import com.asqi.scholia_kantin_be.repository.saldo.MutasiSaldoRepository;
 import com.asqi.scholia_kantin_be.repository.saldo.SaldoRepository;
+import com.asqi.scholia_kantin_be.repository.siswa.SiswaRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -37,11 +40,12 @@ class LedgerSaldoServiceReplayTest {
 
     private final MutasiSaldoRepository repo = mock(MutasiSaldoRepository.class);
     private final SaldoRepository cacheRepo = mock(SaldoRepository.class);
+    private final SiswaRepository siswaRepo = mock(SiswaRepository.class);
     private final IdGenerator idGenerator = mock(IdGenerator.class);
     private final JamKantin jam = mock(JamKantin.class);
     private final EntityManager entityManager = mock(EntityManager.class);
     private final LedgerSaldoService ledger =
-            new LedgerSaldoService(repo, cacheRepo, idGenerator, jam, entityManager);
+            new LedgerSaldoService(repo, cacheRepo, siswaRepo, idGenerator, jam, entityManager);
 
     @Test
     @DisplayName("replay untuk siswa lain ditolak 409 — tidak mengembalikan data siswa lain")
@@ -146,6 +150,9 @@ class LedgerSaldoServiceReplayTest {
 
     /** Simulasikan INSERT kalah balapan UNIQUE (sekolah_id, idempotency_key). */
     private void siapkanBalapan(MutasiSaldo pemenang) {
+        // Siswa dianggap milik sekolah pemanggil; fokus tes ini adalah balapan
+        // idempotency, bukan penjaga tenant (#519).
+        when(siswaRepo.existsByIdAndSekolahId(anyLong(), eq(SEKOLAH))).thenReturn(true);
         when(cacheRepo.kunciUntukUpdate(SEKOLAH, 2L)).thenReturn(Optional.of(saldo(2L)));
         when(cacheRepo.kunciUntukUpdate(SEKOLAH, 3L)).thenReturn(Optional.of(saldo(3L)));
         when(cacheRepo.kunciUntukUpdate(SEKOLAH, 9L)).thenReturn(Optional.of(saldo(9L)));

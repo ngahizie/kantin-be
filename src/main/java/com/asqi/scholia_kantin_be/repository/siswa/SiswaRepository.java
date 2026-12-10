@@ -22,6 +22,15 @@ public interface SiswaRepository extends JpaRepository<Siswa, Long> {
 
     Optional<Siswa> findByIdAndSekolahId(Long id, Long sekolahId);
 
+    /**
+     * Cek keberadaan siswa <b>di sekolah tertentu</b> tanpa memuat entitasnya.
+     *
+     * <p>Dipakai penjaga tenant di ledger saldo (issue #519): mutasi saldo wajib
+     * memastikan siswa milik sekolah pemanggil sebelum menulis, agar penolakan
+     * terjadi di aplikasi (404) dan bukan di FK {@code fk_saldo_siswa} (409).
+     */
+    boolean existsByIdAndSekolahId(Long id, Long sekolahId);
+
     List<Siswa> findByIdInAndSekolahId(Collection<Long> ids, Long sekolahId);
 
     boolean existsBySekolahIdAndNis(Long sekolahId, String nis);
