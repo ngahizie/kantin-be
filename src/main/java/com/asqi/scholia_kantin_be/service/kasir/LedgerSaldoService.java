@@ -12,6 +12,7 @@ import com.asqi.scholia_kantin_be.helper.KunciIdempotensi;
 import com.asqi.scholia_kantin_be.model.Saldo;
 import com.asqi.scholia_kantin_be.model.MutasiSaldo;
 import com.asqi.scholia_kantin_be.repository.saldo.SaldoRepository;
+import com.asqi.scholia_kantin_be.repository.siswa.SiswaRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import com.asqi.scholia_kantin_be.repository.saldo.MutasiSaldoRepository;
@@ -48,8 +49,10 @@ import java.util.Optional;
  * </ol>
  *
  * <p>Service ini <b>tidak</b> menyentuh tenant context langsung — pemanggil
- * (mis. {@code TapService}) mengisi {@code sekolahId} pada perintah, dan
- * {@code SekolahGuard} memverifikasi kepemilikan.
+ * (mis. {@code TapService}) mengisi {@code sekolahId} pada perintah, lalu
+ * {@link #terapkan} memverifikasi bahwa {@code siswaId} benar-benar milik
+ * {@code sekolahId} itu (404 bila bukan, issue #519) sebelum menyentuh tabel
+ * saldo.
  */
 @Service
 @RequiredArgsConstructor
@@ -58,6 +61,7 @@ public class LedgerSaldoService {
 
     private final MutasiSaldoRepository ledgerRepo;
     private final SaldoRepository cacheRepo;
+    private final SiswaRepository siswaRepo;
     private final IdGenerator idGenerator;
     private final JamKantin jam;
     private final EntityManager entityManager;
@@ -158,7 +162,17 @@ public class LedgerSaldoService {
             }
         }
 
-        // 2) Pastikan baris cache ada, lalu KUNCI (FOR UPDATE) — serialisasi per subjek.
+        // 2) Kepemilikan siswa (PRD §11.4, issue #519). Dicek di pintu tunggal ini
+        //    agar berlaku untuk SEMUA jalur (top-up tunai, koreksi, refund, tap,
+        //    void) — termasuk pemanggil yang ditambahkan nanti. Tanpa cek ini,
+        //    INSERT baris cache di bawah ditolak FK `fk_saldo_siswa` dan berubah
+        //    menjadi 409 "data ganda" yang menyesatkan, padahal penyebabnya siswa
+        //    milik sekolah lain.
+        if (!siswaRepo.existsByIdAndSekolahId(perintah.getSiswaId(), perintah.getSekolahId())) {
+            throw new NotFoundEntity("Siswa tidak ditemukan pada sekolah tersebut");
+        }
+
+        // 2b) Pastikan baris cache ada, lalu KUNCI (FOR UPDATE) — serialisasi per subjek.
         cacheRepo.pastikanBarisAda(perintah.getSekolahId(), perintah.getSiswaId());
         Saldo cache = cacheRepo.kunciUntukUpdate(perintah.getSekolahId(), perintah.getSiswaId())
                 .orElseThrow(() -> new NotFoundEntity("Baris saldo tidak ditemukan"));
@@ -166,8 +180,10 @@ public class LedgerSaldoService {
         // TapService membaca cache saat validasi sebelum debit, jadi refresh setelah lock wajib.
         entityManager.refresh(cache, LockModeType.PESSIMISTIC_WRITE);
 
-        // 3) Verifikasi tenant (PRD §11.4) — pertahanan berlapis: kunci sudah
-        //    tenant-scoped (B17), tapi tetap dicek agar data sekolah lain → 404.
+        // 3) Pertahanan berlapis pada baris yang sudah dikunci: lookup di atas
+        //    sudah tenant-scoped, jadi kondisi ini normalnya tidak pernah gagal.
+        //    Tetap dipertahankan agar invarian "baris saldo hanya untuk sekolah
+        //    pemanggil" eksplisit bila kunci di masa depan berubah cakupannya.
         if (!cache.getSekolahId().equals(perintah.getSekolahId())) {
             throw new NotFoundEntity("Saldo tidak ditemukan");
         }

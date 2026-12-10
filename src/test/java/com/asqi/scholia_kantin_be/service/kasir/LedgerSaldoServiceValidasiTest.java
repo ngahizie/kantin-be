@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class LedgerSaldoServiceValidasiTest {
 
-    private final LedgerSaldoService ledger = new LedgerSaldoService(null, null, null, null, null);
+    private final LedgerSaldoService ledger = new LedgerSaldoService(null, null, null, null, null, null);
 
     @Test
     @DisplayName("perintah tanpa sekolahId ditolak")
