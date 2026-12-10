@@ -11,6 +11,7 @@ import com.asqi.scholia_kantin_be.helper.IdGenerator;
 import com.asqi.scholia_kantin_be.helper.JamKantin;
 import com.asqi.scholia_kantin_be.model.RiwayatStok;
 import com.asqi.scholia_kantin_be.model.Stok;
+import com.asqi.scholia_kantin_be.repository.katalog.MenuRepository;
 import com.asqi.scholia_kantin_be.repository.stok.RiwayatStokRepository;
 import com.asqi.scholia_kantin_be.repository.stok.StokRepository;
 import com.asqi.scholia_kantin_be.security.IdentitasKantin;
@@ -49,6 +50,7 @@ public class LedgerStokService {
 
     private final RiwayatStokRepository mutasiRepo;
     private final StokRepository cacheRepo;
+    private final MenuRepository menuRepo;
     private final HppService hppService;
     private final AuditLogger auditLogger;
     private final IdGenerator idGenerator;
@@ -444,6 +446,21 @@ public class LedgerStokService {
 
     /** Pastikan baris cache ada &amp; terkunci (FOR UPDATE) — serialisasi per menu. */
     private Stok kunciStok(Long sekolahId, Long menuId) {
+        // Kepemilikan menu (PRD §11.4, issue #524) — WAJIB sebelum pastikanBarisAda.
+        // `pastikanBarisAda` memakai INSERT ... ON CONFLICT (menu_id): konflik hanya
+        // terjadi bila menu itu sudah punya baris stok, dan fk_stok_menu tidak
+        // memeriksa kesamaan sekolah. Jadi untuk menu sekolah lain yang baris
+        // stoknya belum ada, INSERT berhasil dengan sekolah_id pemanggil → baris
+        // stok & riwayat lintas tenant. Untuk menu yang tidak ada sama sekali,
+        // kegagalannya berupa PSQLException FK, bukan 404.
+        //
+        // Sengaja TIDAK memakai varian ...AndDeletedAtIsNull: mutasi stok harus
+        // tetap bisa membalik (void/refund) transaksi yang menunya sudah dihapus
+        // lunak, dan penolakan menu terhapus untuk mutasi baru sudah ditegakkan di
+        // lapisan API (StokOperasiService.pastikanMenuMilikSekolah).
+        if (menuId == null || !menuRepo.existsByIdAndSekolahId(menuId, sekolahId)) {
+            throw new NotFoundEntity("Menu tidak ditemukan");
+        }
         cacheRepo.pastikanBarisAda(menuId, sekolahId);
         Stok cache = cacheRepo.kunciUntukUpdate(sekolahId, menuId)
                 .orElseThrow(() -> new NotFoundEntity("Stok menu tidak ditemukan"));
