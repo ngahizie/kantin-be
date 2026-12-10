@@ -95,7 +95,9 @@ Langkah minimum:
 3. Aplikasi: `REDIS_SSL_ENABLED=true`, `REDIS_PORT=6380`, dan bundle CA privat
    lewat `spring.data.redis.ssl.bundle` (mis. `spring.ssl.bundle.pem.*`).
 4. Healthcheck compose dan alat operasional (`redis-cli`, backup,
-   `redis_exporter` untuk alert #503) ikut memakai TLS.
+   `redis_exporter` untuk alert #503) ikut memakai TLS. Healthcheck tetap
+   memakai `REDISCLI_AUTH` (#509) — jangan kembali ke `-a` saat menambahkan
+   flag `--tls`/`--cacert`, karena argumen proses bisa dibaca dari `ps`.
 
 > ⚠️ **Verifikasi hostname tidak otomatis.** Bytecode `LettuceConnectionConfiguration`
 > Spring Boot 4.0.2 hanya menyetel `keyManager`, `trustManager`, cipher, dan
