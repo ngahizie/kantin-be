@@ -114,6 +114,77 @@ class SiswaManajemenServiceTest {
     }
 
     @Test
+    @DisplayName("PUT tanpa field ortu mempertahankan wali aktif (#520)")
+    void perbaruiTanpaFieldOrtuMempertahankanWali() {
+        Siswa siswa = Siswa.builder().id(500L).sekolahId(SEKOLAH_A).nis("2026005").nama("Raka").aktif(true).build();
+        OrangTua wali = OrangTua.builder().id(77L).sekolahId(SEKOLAH_A).siswaId(500L)
+                .nama("Bapak Pratama").hubungan("AYAH").aktif(true).build();
+
+        when(siswaRepo.findByIdAndSekolahId(500L, SEKOLAH_A)).thenReturn(Optional.of(siswa));
+        when(siswaRepo.existsBySekolahIdAndNisAndIdNot(SEKOLAH_A, "2026005", 500L)).thenReturn(false);
+        when(kartuRepo.findFirstBySekolahIdAndSiswaIdAndAktifTrue(SEKOLAH_A, 500L)).thenReturn(Optional.empty());
+        when(orangTuaRepo.findBySiswaIdAndSekolahId(500L, SEKOLAH_A)).thenReturn(List.of(wali));
+        when(saldoRepo.findBySekolahIdAndSiswaId(SEKOLAH_A, 500L)).thenReturn(Optional.empty());
+
+        SimpanSiswaAdminRequest req = new SimpanSiswaAdminRequest();
+        req.setNis("2026005");
+        req.setNama("Raka Aditya");
+
+        SiswaManajemenResponse hasil = service.perbarui(SEKOLAH_A, 500L, req, AKTOR_ADMIN);
+
+        assertThat(hasil.getNamaOrangTua()).isEqualTo("Bapak Pratama");
+        assertThat(wali.isAktif()).isTrue();
+        verify(orangTuaRepo, never()).saveAll(any());
+        verify(orangTuaRepo, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("PUT dengan hapusWali=true menonaktifkan wali aktif (#520)")
+    void perbaruiHapusWaliMenonaktifkanWali() {
+        Siswa siswa = Siswa.builder().id(501L).sekolahId(SEKOLAH_A).nis("2026006").nama("Nadia").aktif(true).build();
+        OrangTua wali = OrangTua.builder().id(78L).sekolahId(SEKOLAH_A).siswaId(501L)
+                .nama("Ibu Ratna").hubungan("IBU").aktif(true).build();
+
+        when(siswaRepo.findByIdAndSekolahId(501L, SEKOLAH_A)).thenReturn(Optional.of(siswa));
+        when(siswaRepo.existsBySekolahIdAndNisAndIdNot(SEKOLAH_A, "2026006", 501L)).thenReturn(false);
+        when(kartuRepo.findFirstBySekolahIdAndSiswaIdAndAktifTrue(SEKOLAH_A, 501L)).thenReturn(Optional.empty());
+        when(orangTuaRepo.findBySiswaIdAndSekolahId(501L, SEKOLAH_A)).thenReturn(List.of(wali));
+        when(saldoRepo.findBySekolahIdAndSiswaId(SEKOLAH_A, 501L)).thenReturn(Optional.empty());
+
+        SimpanSiswaAdminRequest req = new SimpanSiswaAdminRequest();
+        req.setNis("2026006");
+        req.setNama("Nadia Putri");
+        req.setHapusWali(true);
+
+        SiswaManajemenResponse hasil = service.perbarui(SEKOLAH_A, 501L, req, AKTOR_ADMIN);
+
+        assertThat(hasil.getNamaOrangTua()).isNull();
+        assertThat(wali.isAktif()).isFalse();
+        verify(orangTuaRepo).saveAll(List.of(wali));
+    }
+
+    @Test
+    @DisplayName("tolak hapusWali yang digabung dengan field orang tua (#520)")
+    void tolakHapusWaliBergabungDenganFieldOrtu() {
+        Siswa siswa = Siswa.builder().id(502L).sekolahId(SEKOLAH_A).nis("2026007").nama("Doni").aktif(true).build();
+
+        when(siswaRepo.findByIdAndSekolahId(502L, SEKOLAH_A)).thenReturn(Optional.of(siswa));
+        when(siswaRepo.existsBySekolahIdAndNisAndIdNot(SEKOLAH_A, "2026007", 502L)).thenReturn(false);
+        when(kartuRepo.findFirstBySekolahIdAndSiswaIdAndAktifTrue(SEKOLAH_A, 502L)).thenReturn(Optional.empty());
+
+        SimpanSiswaAdminRequest req = new SimpanSiswaAdminRequest();
+        req.setNis("2026007");
+        req.setNama("Doni");
+        req.setHapusWali(true);
+        req.setNamaOrangTua("Bapak Doni");
+
+        assertThatThrownBy(() -> service.perbarui(SEKOLAH_A, 502L, req, AKTOR_ADMIN))
+                .isInstanceOf(InvalidOperationException.class)
+                .hasMessageContaining("hapusWali");
+        verify(orangTuaRepo, never()).saveAll(any());
+    }
+
+    @Test
     @DisplayName("tolak NIS duplikat dalam sekolah yang sama (409)")
     void tolakNisDuplikat() {
         SimpanSiswaAdminRequest req = new SimpanSiswaAdminRequest();

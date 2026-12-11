@@ -193,7 +193,7 @@ public class SiswaManajemenService {
         siswa.setUpdatedAt(now);
         siswaRepo.save(siswa);
 
-        simpanAtauPerbaruiWali(sekolahId, siswaId, req, now);
+        terapkanPerubahanWali(sekolahId, siswaId, req, now);
 
         if (uidNorm != null) {
             Kartu aktifSekarang = kartuRepo
@@ -362,6 +362,63 @@ public class SiswaManajemenService {
         }
     }
 
+    /**
+     * Menerapkan perubahan wali pada PUT /api/admin/siswa/{id} (#520).
+     *
+     * <p>Semantik: field orang tua yang tidak dikirim bukan instruksi hapus.
+     * Wali hanya dinonaktifkan bila pemanggil mengirim {@code hapusWali=true},
+     * sehingga klien yang hanya ingin mengubah nama/kelas tidak kehilangan data
+     * wali secara diam-diam.</p>
+     *
+     * @param sekolahId tenant pemilik siswa
+     * @param siswaId   siswa yang diubah
+     * @param req       body PUT
+     * @param now       waktu server untuk baris wali baru
+     * @throws InvalidOperationException bila {@code hapusWali} digabung dengan field orang tua,
+     *                                   atau bila hubungan diisi tanpa nama wali
+     */
+    private void terapkanPerubahanWali(Long sekolahId, Long siswaId,
+                                       SimpanSiswaAdminRequest req, OffsetDateTime now) {
+        boolean adaFieldOrtu = trimOpsional(req.getNamaOrangTua()) != null
+                || trimOpsional(req.getTeleponOrangTua()) != null
+                || trimOpsional(req.getHubunganOrangTua()) != null;
+
+        if (Boolean.TRUE.equals(req.getHapusWali())) {
+            if (adaFieldOrtu) {
+                throw new InvalidOperationException(
+                        "hapusWali tidak boleh digabung dengan field orang tua/wali");
+            }
+            nonaktifkanWaliAktif(sekolahId, siswaId);
+            return;
+        }
+
+        if (!adaFieldOrtu) {
+            // Tidak ada instruksi wali sama sekali: jangan sentuh wali yang ada.
+            return;
+        }
+        simpanAtauPerbaruiWali(sekolahId, siswaId, req, now);
+    }
+
+    /**
+     * Menonaktifkan semua baris wali aktif milik siswa pada tenant tertentu.
+     *
+     * <p>Dipanggil hanya dari jalur eksplisit ({@code hapusWali=true}) agar
+     * penghapusan wali tidak pernah menjadi efek samping PUT biasa.</p>
+     *
+     * @param sekolahId tenant pemilik siswa
+     * @param siswaId   siswa yang walinya dihapus
+     */
+    private void nonaktifkanWaliAktif(Long sekolahId, Long siswaId) {
+        List<OrangTua> waliAktif = orangTuaRepo.findBySiswaIdAndSekolahId(siswaId, sekolahId).stream()
+                .filter(OrangTua::isAktif)
+                .toList();
+        if (waliAktif.isEmpty()) {
+            return;
+        }
+        waliAktif.forEach(w -> w.setAktif(false));
+        orangTuaRepo.saveAll(waliAktif);
+    }
+
     private void simpanAtauPerbaruiWali(Long sekolahId, Long siswaId,
                                         SimpanSiswaAdminRequest req, OffsetDateTime now) {
         String namaWali = trimOpsional(req.getNamaOrangTua());
@@ -372,13 +429,8 @@ public class SiswaManajemenService {
             if (hubunganInput != null) {
                 throw new InvalidOperationException("Nama orang tua/wali wajib diisi jika hubungan dipilih");
             }
-            List<OrangTua> waliAktif = orangTuaRepo.findBySiswaIdAndSekolahId(siswaId, sekolahId).stream()
-                    .filter(OrangTua::isAktif)
-                    .toList();
-            if (!waliAktif.isEmpty()) {
-                waliAktif.forEach(w -> w.setAktif(false));
-                orangTuaRepo.saveAll(waliAktif);
-            }
+            // Tanpa nama/telepon tidak ada data wali untuk disimpan. Jangan
+            // menonaktifkan wali yang ada: penghapusan hanya lewat hapusWali (#520).
             return;
         }
         if (namaWali == null) {

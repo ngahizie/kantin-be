@@ -362,9 +362,17 @@
 | `GET` | `/api/admin/siswa` | admin | Daftar lengkap siswa sementara beserta wali & UID RFID aktif (query opsional `q`, `aktif`, `punyaKartu`, `limit`) |
 | `GET` | `/api/admin/siswa/{siswaId}` | admin | Detail satu siswa beserta wali, saldo, dan kartu RFID aktif |
 | `POST` | `/api/admin/siswa` | admin | Tambah siswa baru (opsional data wali & kartu RFID; saldo awal tetap `Rp 0`) |
-| `PUT` | `/api/admin/siswa/{siswaId}` | admin | Perbarui profil siswa, data wali, atau foto |
+| `PUT` | `/api/admin/siswa/{siswaId}` | admin | Perbarui profil siswa, data wali, atau foto. Field ortu yang tidak dikirim **tidak** menghapus wali; hapus wali hanya lewat `hapusWali: true`, dan menggabungkannya dengan field ortu ditolak `400` (#520) |
 | `PUT` | `/api/admin/siswa/{siswaId}/kartu` | admin | Pasang/ganti kartu RFID aktif (menonaktifkan kartu lama secara atomik) atau lepas kartu (`nonaktifkanKartu=true`) |
 | `PATCH` | `/api/admin/siswa/{siswaId}/status` | admin | Aktifkan atau nonaktifkan status siswa |
+
+> **Semantik `PUT` (sejak #520).** `nisn`, `kelas`, dan `fotoUrl` masih **ganti
+> penuh**: field yang tidak dikirim menjadi `null`, jadi klien non-FE yang hanya
+> ingin mengubah satu field harus mengirim ulang field lain. Wali **tidak** lagi
+> mengikuti aturan itu — wali hanya berubah bila `namaOrangTua`/`teleponOrangTua`/
+> `hubunganOrangTua` dikirim, dan hanya dinonaktifkan bila `hapusWali: true`.
+> Alasan: sebelumnya body minimal menghapus wali tanpa peringatan dan tidak bisa
+> dipulihkan lewat request yang sama (#520).
 
 ---
 

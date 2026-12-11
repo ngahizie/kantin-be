@@ -50,6 +50,75 @@ class SiswaManajemenServiceIT {
     }
 
     @Test
+    @DisplayName("PUT tanpa field ortu tidak menonaktifkan wali yang ada (#520)")
+    void putTanpaFieldOrtuMempertahankanWali() {
+        SiswaManajemenResponse dibuat = service.buat(SEKOLAH_1, siswaDenganWali("IT-520-01", "Bapak Pratama"), ADMIN_ID);
+        assertThat(dibuat.getNamaOrangTua()).isEqualTo("Bapak Pratama");
+
+        // Body minimal: hanya identitas siswa, tanpa satu pun field ortu.
+        SimpanSiswaAdminRequest ubah = new SimpanSiswaAdminRequest();
+        ubah.setNis("IT-520-01");
+        ubah.setNama("Raka Aditya Pratama");
+        ubah.setKelas("7A");
+
+        SiswaManajemenResponse hasil = service.perbarui(SEKOLAH_1, dibuat.getSiswaId(), ubah, ADMIN_ID);
+
+        assertThat(hasil.getNama()).isEqualTo("Raka Aditya Pratama");
+        assertThat(hasil.getNamaOrangTua())
+                .as("wali lama harus tetap aktif setelah PUT minimal")
+                .isEqualTo("Bapak Pratama");
+        assertThat(jumlahWaliAktif(dibuat.getSiswaId())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("PUT dengan hapusWali=true menonaktifkan wali secara eksplisit (#520)")
+    void putHapusWaliMenonaktifkanWali() {
+        SiswaManajemenResponse dibuat = service.buat(SEKOLAH_1, siswaDenganWali("IT-520-02", "Ibu Ratna"), ADMIN_ID);
+        assertThat(jumlahWaliAktif(dibuat.getSiswaId())).isEqualTo(1);
+
+        SimpanSiswaAdminRequest ubah = new SimpanSiswaAdminRequest();
+        ubah.setNis("IT-520-02");
+        ubah.setNama("Nadia Putri");
+        ubah.setHapusWali(true);
+
+        SiswaManajemenResponse hasil = service.perbarui(SEKOLAH_1, dibuat.getSiswaId(), ubah, ADMIN_ID);
+
+        assertThat(hasil.getNamaOrangTua()).isNull();
+        assertThat(jumlahWaliAktif(dibuat.getSiswaId())).isZero();
+    }
+
+    /**
+     * Menyusun request tambah siswa lengkap dengan satu wali untuk skenario #520.
+     *
+     * @param nis  NIS unik dalam tenant uji
+     * @param nama nama wali yang akan disimpan
+     * @return request siap dipakai {@link SiswaManajemenService#buat}
+     */
+    private static SimpanSiswaAdminRequest siswaDenganWali(String nis, String nama) {
+        SimpanSiswaAdminRequest req = new SimpanSiswaAdminRequest();
+        req.setNis(nis);
+        req.setNama("Siswa " + nis);
+        req.setKelas("7A");
+        req.setNamaOrangTua(nama);
+        req.setTeleponOrangTua("081200000520");
+        req.setHubunganOrangTua("AYAH");
+        return req;
+    }
+
+    /**
+     * Menghitung baris wali aktif siswa pada tenant uji.
+     *
+     * @param siswaId id siswa hasil pembuatan
+     * @return jumlah baris {@code orang_tua} dengan {@code aktif=true}
+     */
+    private int jumlahWaliAktif(Long siswaId) {
+        Integer jumlah = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM orang_tua WHERE siswa_id = ? AND sekolah_id = ? AND aktif = true",
+                Integer.class, siswaId, SEKOLAH_1);
+        return jumlah == null ? 0 : jumlah;
+    }
+
+    @Test
     @DisplayName("CRUD siswa + wali + ganti kartu RFID di PostgreSQL nyata dan langsung terbaca di KartuLookupPort")
     void siklusLengkapSiswaDanKartu() {
         SimpanSiswaAdminRequest req = new SimpanSiswaAdminRequest();
