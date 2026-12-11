@@ -24,12 +24,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p><b>Aturan yang ditegakkan:</b>
  * <ol>
- *   <li>{@code services.redis.environment} memuat {@code REDISCLI_AUTH} yang
- *       merujuk {@code ${REDIS_PASSWORD:?...}} — fail-fast tetap ada;</li>
  *   <li>perintah healthcheck <b>tidak</b> memuat {@code -a}/{@code --pass} dan
- *       tidak menyebut nama variabel password;</li>
- *   <li>{@code command:} redis-server tetap memakai
- *       {@code ${REDIS_PASSWORD:?}} supaya compose gagal start tanpa password.</li>
+ *       tidak menyebut nama variabel password; kredensial diambil dari berkas
+ *       secret ke {@code REDISCLI_AUTH} proses {@code redis-cli};</li>
+ *   <li>password <b>tidak</b> ada di {@code environment:} container — sejak
+ *       #522 {@code docker inspect .Config.Env} pun tidak boleh memuatnya;</li>
+ *   <li>fail-fast tanpa password tetap ada, kini di entrypoint: berkas secret
+ *       kosong/tidak ada membuat container berhenti (perilakunya diuji
+ *       {@link MulaiRedisScriptTest}).</li>
  * </ol>
  *
  * <p>Uji ini statis (tanpa Docker). Bukti runtime — {@code docker inspect}
@@ -42,18 +44,22 @@ class ComposeRedisHealthcheckTest {
     private static final Path COMPOSE = Path.of("docker-compose.yml");
 
     @Test
-    @DisplayName("environment redis menyetel REDISCLI_AUTH dengan fail-fast ${REDIS_PASSWORD:?}")
-    void rediscliAuthDiset() throws Exception {
-        Map<String, Object> env = environmentRedis();
+    @DisplayName("healthcheck mengambil password dari berkas secret, bukan environment")
+    void healthcheckMengambilPasswordDariSecret() throws Exception {
+        String perintah = perintahHealthcheck();
 
+        assertThat(perintah)
+                .as("redis-cli tetap memakai REDISCLI_AUTH, tidak butuh -a (#509)")
+                .contains("REDISCLI_AUTH");
+        assertThat(perintah)
+                .as("nilai REDISCLI_AUTH dibaca dari berkas secret saat healthcheck jalan (#522)")
+                .contains("/run/secrets/redis_password");
+
+        Map<String, Object> env = environmentRedis();
         assertThat(env).as("services.redis.environment wajib ada").isNotNull();
-        Object nilai = env.get("REDISCLI_AUTH");
-        assertThat(nilai)
-                .as("REDISCLI_AUTH wajib diset agar redis-cli tidak butuh -a (#509)")
-                .isNotNull();
-        assertThat(String.valueOf(nilai))
-                .as("fail-fast: compose harus menolak start bila REDIS_PASSWORD kosong")
-                .contains("REDIS_PASSWORD:?");
+        assertThat(env.keySet())
+                .as("password tidak boleh ada di environment container (#522)")
+                .doesNotContain("REDISCLI_AUTH", "REDIS_PASSWORD");
     }
 
     @Test
@@ -72,18 +78,31 @@ class ComposeRedisHealthcheckTest {
     }
 
     @Test
-    @DisplayName("requirepass redis-server tetap fail-fast tanpa REDIS_PASSWORD")
-    void requirepassTetapFailFast() throws Exception {
-        Object command = layananRedis().get("command");
-        assertThat(command).as("services.redis.command wajib ada").isNotNull();
+    @DisplayName("fail-fast tanpa password dipindah ke entrypoint, bukan hilang")
+    void failFastDipindahKeEntrypoint() throws Exception {
+        // command: tidak lagi memuat --requirepass (#522); jaminan "tanpa
+        // password = tidak start" kini dipegang entrypoint yang membaca secret.
+        assertThat(layananRedis().get("command"))
+                .as("command redis-server harus kosong: password pindah ke redis.conf (#522)")
+                .isNull();
 
-        String teks = String.valueOf(command);
-        assertThat(teks)
-                .as("requirepass harus tetap ada (issue #434)")
-                .contains("--requirepass");
-        assertThat(teks)
-                .as("password Redis wajib fail-fast bila env kosong")
-                .contains("REDIS_PASSWORD:?");
+        Object env = layananRedis().get("environment");
+        assertThat(String.valueOf(env))
+                .as("entrypoint perlu tahu lokasi berkas secret")
+                .contains("REDIS_PASSWORD_FILE");
+
+        Path skrip = Path.of("docker/redis/mulai-redis.sh");
+        assertThat(skrip)
+                .as("entrypoint wajib ada di repo, bukan hanya di mesin dev")
+                .exists();
+        String isi = Files.readString(skrip);
+        assertThat(isi)
+                .as("entrypoint wajib menolak start bila berkas secret kosong/tidak ada")
+                .contains("[ ! -s \"$berkas\" ]")
+                .contains("exit 1");
+        assertThat(isi)
+                .as("requirepass harus tetap ditulis ke redis.conf (issue #434)")
+                .contains("requirepass");
     }
 
     // ---------------------------------------------------------------- isi

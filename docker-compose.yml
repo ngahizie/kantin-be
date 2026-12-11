@@ -10,7 +10,8 @@
 #   * TIDAK ADA password default. Tanpa DB_PASSWORD / REDIS_PASSWORD di .env,
 #     `docker compose up` berhenti dengan pesan jelas (fail-closed).
 #   * Port hanya di-bind ke 127.0.0.1 agar DB & Redis tidak terekspos ke LAN.
-#   * Redis memakai --requirepass; tanpa password container menolak start.
+#   * Redis memakai requirepass dari berkas secret (.secrets/redis_password),
+#     bukan argumen proses; tanpa berkas itu container menolak start (#522).
 #
 # ⚠️ PERAN DB LEAST-PRIVILEGE (issue #433) — jangan dilonggarkan:
 #   * `kantin` = role bootstrap/ops (superuser milik image postgres). HANYA untuk
@@ -62,40 +63,34 @@ services:
     image: redis:7-alpine
     container_name: kantin-redis
     restart: unless-stopped
-    # requirepass: Redis tanpa autentikasi membuka rate limit & blacklist token
-    # untuk dimanipulasi (issue #434).
-    command:
-      - redis-server
-      - --appendonly
-      - "yes"
-      - --requirepass
-      - ${REDIS_PASSWORD:?REDIS_PASSWORD-wajib-diisi}
-      # Batas memori (issue #503): tanpa ini Redis tumbuh sampai RAM host habis
-      # lalu di-OOM-kill, dan ketiga kontrol (rate limit, blacklist token, sesi
-      # idle) mati sekaligus. Policy noeviction SENGAJA dipilih: eviction kunci
-      # bl:* akan menghidupkan token yang sudah dicabut. Konsekuensinya Redis
-      # menolak tulis saat penuh (jalur fail-open), karena itu alert memori di
-      # docs/OBSERVABILITY.md §4b wajib ada.
-      - --maxmemory
-      - 256mb
-      - --maxmemory-policy
-      - noeviction
+    # Password TIDAK lagi menjadi argumen proses (issue #522). Sebelumnya
+    # `--requirepass <password>` tampil di `docker inspect .Config.Cmd` dan di
+    # `ps` dalam container, lalu tersimpan di metadata container. Sekarang
+    # entrypoint membaca berkas secret, menulis redis.conf di dalam container,
+    # dan menjalankan `redis-server <path-conf>` — yang terlihat hanya path.
+    # requirepass tetap wajib (issue #434): Redis tanpa autentikasi membuka
+    # rate limit & blacklist token untuk dimanipulasi.
+    secrets:
+      - redis_password
+    # Dijalankan lewat `sh` supaya tidak bergantung bit eksekusi berkas: checkout
+    # Windows (autocrlf tanpa bit +x) akan mematahkan `entrypoint` langsung
+    # dengan "permission denied" di container Linux.
+    entrypoint: ["/bin/sh", "/usr/local/bin/mulai-redis.sh"]
     environment:
       TZ: Asia/Jakarta
-      # Kredensial healthcheck (issue #509): redis-cli membaca REDISCLI_AUTH
-      # sendiri, sehingga password TIDAK pernah menjadi argumen proses
-      # (`redis-cli -a ...` terlihat di `ps` dan crash dump). `:?` menjaga
-      # fail-fast bila REDIS_PASSWORD kosong.
-      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD-wajib-diisi}
+      # Hanya path berkasnya; isinya tidak masuk environment container, jadi
+      # `docker inspect .Config.Env` juga tidak memuat password.
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
       - kantin_redisdata:/data
+      - ./docker/redis/mulai-redis.sh:/usr/local/bin/mulai-redis.sh:ro
     healthcheck:
-      # Tanpa `-a`: AUTH datang dari REDISCLI_AUTH di atas (#509). Tidak ada
-      # password di baris perintah, jadi `ps` di dalam container tidak
-      # memperlihatkannya. `--no-auth-warning` tidak diperlukan lagi.
-      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      # Password dibaca dari berkas secret ke environment proses redis-cli saja
+      # (REDISCLI_AUTH, #509) — tidak ke argumen dan tidak ke environment
+      # container. `$$` mencegah compose menafsirkan `$(...)` sebagai variabel.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -103,18 +98,23 @@ services:
   # Exporter metrik Redis (issue #525, lanjutan #503). Tanpa ini alert
   # RedisMemoriHampirPenuh tidak punya data: /actuator/prometheus tidak
   # mengekspos metrik Redis, dan healthcheck tidak menutupnya karena `PING`
-  # tetap PONG saat noeviction penuh. Password dikirim lewat env
-  # (REDIS_PASSWORD), bukan argumen proses — pola #509.
+  # tetap PONG saat noeviction penuh. Password dibaca dari berkas secret
+  # (--redis.password-file), bukan env container maupun argumen proses (#522).
   redis-exporter:
     # Varian -alpine dipilih karena image dasarnya scratch (tanpa shell), sehingga
     # healthcheck berbasis wget tidak bisa dijalankan. Pin versi + varian.
     image: oliver006/redis_exporter:v1.66.0-alpine
     container_name: kantin-redis-exporter
     restart: unless-stopped
+    secrets:
+      - redis_password
     environment:
       TZ: Asia/Jakarta
       REDIS_ADDR: redis://redis:6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD-wajib-diisi}
+    # Password dibaca exporter dari berkas secret, bukan dari environment
+    # container — jalur paparan yang sama dengan #522 (`docker inspect`).
+    command:
+      - --redis.password-file=/run/secrets/redis_password
     ports:
       # Hanya loopback (#504): metrik tidak boleh terbuka ke LAN.
       - "127.0.0.1:9121:9121"
@@ -130,3 +130,11 @@ services:
 volumes:
   kantin_pgdata:
   kantin_redisdata:
+
+# Berkas secret untuk password Redis (issue #522). Isinya dibuat oleh
+# scripts/siapkan-secret-redis.sh dari REDIS_PASSWORD di .env; jalur di bawah
+# hanya menunjuk ke berkas, bukan memuat nilainya. Direktori .secrets/ diabaikan
+# git, jadi tidak ada kredensial yang ikut ter-commit.
+secrets:
+  redis_password:
+    file: ${REDIS_PASSWORD_FILE:-./.secrets/redis_password}
