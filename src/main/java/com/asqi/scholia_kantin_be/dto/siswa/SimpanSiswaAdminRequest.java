@@ -49,4 +49,14 @@ public class SimpanSiswaAdminRequest {
 
     @Size(max = 20, message = "Hubungan wali maksimal 20 karakter")
     private String hubunganOrangTua;
+
+    /**
+     * Penanda eksplisit untuk menghapus wali pada PUT (#520).
+     *
+     * <p>Tanpa field ini, PUT yang tidak menyertakan field orang tua sama sekali
+     * tidak menyentuh wali yang sudah ada. Diisi {@code true} berarti pemanggil
+     * memang ingin menonaktifkan wali aktif; tidak boleh digabung dengan
+     * {@code namaOrangTua}/{@code teleponOrangTua}/{@code hubunganOrangTua}.</p>
+     */
+    private Boolean hapusWali;
 }
