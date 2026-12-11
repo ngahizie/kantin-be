@@ -39,14 +39,7 @@ Yang jalan: **PostgreSQL 18** (`127.0.0.1:5432`, db `kantin_db`) dan **Redis 7**
 > setiap kali `REDIS_PASSWORD` di `.env` diganti, lalu
 > `docker compose up -d --force-recreate redis`. Berkas secret tidak ikut
 > berubah sendiri; tanpa langkah ini Redis memakai password lama dan aplikasi
-> gagal dengan `NOAUTH`.''
-)])
-
-# 4. .env.example: peringatan rotasi
-ubah(".env.example", [(
-# .secrets/redis_password, dibuat (dan dibuat ULANG setiap rotasi) dengan:
-#     bash scripts/siapkan-secret-redis.sh
-#     docker compose up -d --force-recreate redis
+> gagal dengan `NOAUTH`.
 
 > **Sejak issue #434:** tidak ada password default dan port hanya di-bind ke
 > `127.0.0.1` (tidak terekspos ke LAN). Tanpa `DB_PASSWORD` / `REDIS_PASSWORD`,
