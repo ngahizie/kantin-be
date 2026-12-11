@@ -37,9 +37,13 @@ Script ini **tanpa dependensi eksternal** (stdlib saja) agar aman di runner CI.
 """
 
 import argparse
+import contextlib
+import io
 import json
 import math
+import os
 import sys
+import tempfile
 
 METRIK_DASAR = "kantin_tap_duration_seconds"
 AMBANG_SLO_DETIK = 1.0  # PRD §12 no.8
@@ -258,6 +262,25 @@ kantin_tap_duration_seconds_bucket{outcome="sukses",le="+Inf",} 100.0
         print("GAGAL self-test (+Inf) %r" % r3, file=sys.stderr)
         gagal += 1
 
+    # 4) Gerbang menolak input yang tidak bisa diukur (issue #531): berkas tidak
+    # ada -> exit 2, berkas tanpa sampel -> exit 3. Keduanya BUKAN 0.
+    with tempfile.TemporaryDirectory() as tmp:
+        tidak_ada = os.path.join(tmp, "tidak-ada.txt")
+        kosong = os.path.join(tmp, "kosong.txt")
+        with open(kosong, "w", encoding="utf-8") as f:
+            f.write("# tidak ada sampel kantin_tap_duration_seconds" + chr(10))
+
+        for jalur, label, harap in ((tidak_ada, "berkas tidak ada", 2),
+                                    (kosong, "berkas tanpa sampel", 3)):
+            keluaran = io.StringIO()
+            with contextlib.redirect_stdout(keluaran), \
+                    contextlib.redirect_stderr(keluaran):
+                kode = main(["--gerbang", jalur])
+            if kode != harap:
+                print("GAGAL self-test (gerbang %s) exit=%r (harap %r)"
+                      % (label, kode, harap), file=sys.stderr)
+                gagal += 1
+
     if gagal == 0:
         print("self-test OK")
     return 1 if gagal else 0
@@ -288,16 +311,30 @@ def main(argv=None) -> int:
             with open(args.berkas[0], encoding="utf-8") as f:
                 sebelum = f.read()
     except OSError as e:
-        print(json.dumps({"error": "gagal membaca berkas: %s" % e}))
-        return 0  # jangan gagalkan CI karena artefak pengukuran
+        pesan = "gagal membaca berkas: %s" % e
+        print(json.dumps({"error": pesan}))
+        # Jejak yang terlihat di log CI, bukan hanya di dalam artefak JSON.
+        # Sebelumnya fungsi ini `return 0` dengan alasan "jangan gagalkan CI
+        # karena artefak pengukuran", akibatnya snapshot yang SELALU tidak ada
+        # membuat gerbang tidak pernah menyala dan run tetap hijau (issue #531).
+        print("::error::snapshot Prometheus tidak terbaca — %s" % pesan, file=sys.stderr)
+        return 2
 
     hasil = hitung(sebelum, sesudah, args.outcome, args.q, args.ambang)
     print(json.dumps(hasil))
 
-    # Gerbang: hanya gagal bila TERBUKTI melanggar (lulus_slo == False). Bila tak
-    # ada data (lulus_slo == None), jangan menghukum karena pengukuran kosong.
-    if args.gerbang and hasil["lulus_slo"] is False:
-        return 1
+    if args.gerbang:
+        # 1 = terbukti melanggar SLO.
+        if hasil["lulus_slo"] is False:
+            return 1
+        # 3 = tidak ada sampel. Gerbang tidak boleh hijau tanpa data: dulu kasus
+        # ini `return 0`, sehingga snapshot kosong atau metrik yang tidak pernah
+        # terisi tampak seperti "lulus" (issue #531).
+        if hasil["lulus_slo"] is None:
+            print("::error::gerbang p95 server tidak punya sampel (total=%s) — "
+                  "snapshot kosong atau metrik tidak terisi" % hasil.get("total"),
+                  file=sys.stderr)
+            return 3
     return 0
 
 

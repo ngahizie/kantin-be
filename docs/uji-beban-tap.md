@@ -297,7 +297,13 @@ menjalankan uji beban **terjadwal (nightly)** dan **manual** (`workflow_dispatch
    k6 = gerbang klien), snapshot **sesudah**, lalu silang-cek p95 server dengan
    `load/k6/p95-prometheus.py` (gerbang server).
 4. Run **merah** bila k6 ATAU silang-cek Prometheus melanggar SLO pada laju mana
-   pun. Semua ringkasan + snapshot metrik diunggah sebagai artefak
+   pun. Sejak #531 juga **merah** bila snapshot Prometheus tidak terambil
+   (`::error::snapshot Prometheus tidak terambil ...`) atau gerbang tidak punya
+   sampel sama sekali (`::error::gerbang p95 server tidak punya sampel`) — dulu
+   kedua kondisi itu lolos sebagai hijau. Snapshot memerlukan
+   `KANTIN_METRICS_PUBLIC=true` di env job, karena default-nya `false`
+   (fail-closed, #149) membuat `/actuator/prometheus` membalas 401.
+   Semua ringkasan + snapshot metrik diunggah sebagai artefak
    `hasil-uji-beban` (retensi 14 hari) — inilah bukti AC issue #172.
 
 Dispatch satu laju saja (mis. untuk investigasi):
