@@ -87,6 +87,12 @@ jobs:
       KANTIN_DEV_LOGIN_ENABLED: 'true'
       # Matikan rate limit agar 429 tidak mengotori pengukuran latensi jalur sukses.
       KANTIN_RATE_LIMIT_ENABLED: 'false'
+      # Metrik Prometheus WAJIB bisa dibaca harness (issue #531). Default-nya
+      # false (fail-closed, #149), sehingga /actuator/prometheus membalas 401,
+      # snapshot tidak pernah terambil, dan gerbang p95 sisi server diam-diam
+      # tidak pernah menyala. Runner ini ephemeral dan port 8082 tidak
+      # dipublikasikan ke luar, jadi aman untuk membuka metrik di sini.
+      KANTIN_METRICS_PUBLIC: 'true'
       # Laju yang diuji: DEFAULT = seluruh rentang target PRD (50–100 tap/dtk).
       # Dispatch manual dengan input tap_rate menguji satu laju saja.
       TAP_RATES: ${{ github.event.inputs.tap_rate || '50 75 100' }}
@@ -191,12 +197,27 @@ jobs:
           mkdir -p hasil-k6
           gagal=0
 
+          # Snapshot metrik SERVER (issue #531). Kegagalan TIDAK boleh
+          # disembunyikan: dengan `curl -sf ... || true` snapshot tidak pernah
+          # terambil (endpoint membalas 401 karena KANTIN_METRICS_PUBLIC=false),
+          # gerbang p95 server tidak pernah menyala, dan run tetap hijau.
+          ambil_snapshot() {
+            tujuan="$1"
+            kode=$(curl -sS --max-time 20 -o "$tujuan" -w '%{http_code}' \
+                     http://localhost:8082/actuator/prometheus) || kode=000
+            if [ "$kode" != "200" ] || [ ! -s "$tujuan" ]; then
+              echo "::error::snapshot Prometheus tidak terambil ($tujuan, HTTP ${kode:-000}) — gerbang p95 sisi server tidak bisa dihitung (#531)"
+              return 1
+            fi
+            echo "snapshot $tujuan: HTTP $kode, $(wc -c < "$tujuan" | tr -d ' ') byte"
+            return 0
+          }
+
           for rate in $TAP_RATES; do
             echo "::group::TAP_RATE=$rate (durasi $DURATION)"
             # Snapshot metrik SERVER sebelum & sesudah agar p95 sisi server
             # dihitung untuk laju INI saja (counter Prometheus monoton/kumulatif).
-            curl -sf http://localhost:8082/actuator/prometheus \
-              -o "hasil-k6/prom-sebelum-$rate.txt" || true
+            ambil_snapshot "hasil-k6/prom-sebelum-$rate.txt" || gagal=1
 
             if ! TAP_RATE="$rate" DURATION="$DURATION" \
                  k6 run --summary-export="hasil-k6/k6-summary-$rate.json" load/k6/tap-slo.js; then
@@ -204,8 +225,7 @@ jobs:
               gagal=1
             fi
 
-            curl -sf http://localhost:8082/actuator/prometheus \
-              -o "hasil-k6/prom-sesudah-$rate.txt" || true
+            ambil_snapshot "hasil-k6/prom-sesudah-$rate.txt" || gagal=1
 
             echo "--- Silang-cek server (kantin_tap_duration_seconds) TAP_RATE=$rate ---"
             if ! python3 load/k6/p95-prometheus.py --gerbang \
