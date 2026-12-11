@@ -40,10 +40,10 @@ import argparse
 import contextlib
 import io
 import json
-import os
-import tempfile
 import math
+import os
 import sys
+import tempfile
 
 METRIK_DASAR = "kantin_tap_duration_seconds"
 AMBANG_SLO_DETIK = 1.0  # PRD §12 no.8
