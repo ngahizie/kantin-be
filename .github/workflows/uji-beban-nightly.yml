@@ -75,6 +75,11 @@ jobs:
       DB_PASSWORD: kantin_dev
       REDIS_HOST: localhost
       REDIS_PORT: '6379'
+      # Service redis di atas sengaja TANPA --requirepass (healthcheck `redis-cli ping`).
+      # Guard #501 menolak start bila password Redis kosong, jadi nyatakan opt-in
+      # secara eksplisit untuk harness uji beban — pola yang sama dipakai pom.xml
+      # (surefire/failsafe) untuk IT. Jangan disalin ke staging/produksi.
+      KANTIN_REDIS_IZINKAN_TANPA_PASSWORD: 'true'
       # Profil uji beban: rate-limit OFF + shim login dev. Lookup kartu sudah
       # lokal sejak skema v2 (KartuLookupLokal), jadi tidak butuh profil khusus.
       SPRING_PROFILES_ACTIVE: local,loadtest
