@@ -1,0 +1,9 @@
+# Skrip shell di repo ini dijalankan di Linux (container & CI). Checkout Windows
+# dengan autocrlf mengubah akhir baris menjadi CRLF, dan skrip CRLF yang
+# di-bind-mount ke container gagal dengan `/bin/sh^M: not found` atau
+# "syntax error near unexpected token". Karena itu skrip dipaksa LF.
+*.sh text eol=lf
+
+# Dockerfile & berkas compose juga dibaca Linux.
+Dockerfile text eol=lf
+docker-compose*.yml text eol=lf

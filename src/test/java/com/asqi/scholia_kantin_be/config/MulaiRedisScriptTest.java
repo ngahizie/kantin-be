@@ -99,6 +99,21 @@ class MulaiRedisScriptTest {
         assertThat(hasil.keluaranGabungan()).contains("mengandung spasi");
     }
 
+    @Test
+    @DisplayName("password dengan backslash ditolak: Redis membacanya sebagai escape")
+    void passwordBackslashDitolak(@TempDir Path tmp) throws Exception {
+        abaikanWindows();
+        Path berkas = Files.createFile(tmp.resolve("redis_password"));
+        Files.writeString(berkas, "pw\\uji");
+
+        Hasil hasil = jalankan(tmp, berkas);
+
+        assertThat(hasil.kode())
+                .as("tanpa penolakan ini Redis memakai nilai berbeda dari berkas secret")
+                .isEqualTo(1);
+        assertThat(hasil.keluaranGabungan()).contains("backslash");
+    }
+
     // ---------------------------------------------------------------- isi
 
     private static void abaikanWindows() {

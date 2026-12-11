@@ -72,7 +72,10 @@ services:
     # rate limit & blacklist token untuk dimanipulasi.
     secrets:
       - redis_password
-    entrypoint: ["/usr/local/bin/mulai-redis.sh"]
+    # Dijalankan lewat `sh` supaya tidak bergantung bit eksekusi berkas: checkout
+    # Windows (autocrlf tanpa bit +x) akan mematahkan `entrypoint` langsung
+    # dengan "permission denied" di container Linux.
+    entrypoint: ["/bin/sh", "/usr/local/bin/mulai-redis.sh"]
     environment:
       TZ: Asia/Jakarta
       # Hanya path berkasnya; isinya tidak masuk environment container, jadi

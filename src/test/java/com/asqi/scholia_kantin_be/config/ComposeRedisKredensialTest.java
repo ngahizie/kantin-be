@@ -42,8 +42,34 @@ class ComposeRedisKredensialTest {
                 .isNull();
 
         assertThat(redis.get("entrypoint"))
-                .as("redis memakai entrypoint skrip, bukan perintah redis-server langsung")
-                .isEqualTo(List.of("/usr/local/bin/mulai-redis.sh"));
+                .as("redis memakai entrypoint skrip lewat `sh`, sehingga tidak bergantung "
+                        + "pada bit eksekusi berkas (checkout Windows kehilangan bit +x)")
+                .isEqualTo(List.of("/bin/sh", "/usr/local/bin/mulai-redis.sh"));
+    }
+
+    @Test
+    @DisplayName("entrypoint menurunkan hak ke user redis, bukan root")
+    void entrypointMenurunkanHak() throws Exception {
+        String isi = Files.readString(Path.of("docker/redis/mulai-redis.sh"));
+
+        assertThat(isi)
+                .as("konfigurasi berisi password diserahkan ke user redis sebelum server jalan")
+                .contains("chown redis:redis");
+        assertThat(isi)
+                .as("penurunan hak memakai entrypoint bawaan image (gosu/setpriv); tanpa ini "
+                        + "redis-server berjalan sebagai root — regresi least-privilege (A02)")
+                .contains("exec docker-entrypoint.sh redis-server");
+    }
+
+    @Test
+    @DisplayName("entrypoint menolak backslash, bukan hanya spasi dan kutip")
+    void entrypointMenolakBackslash() throws Exception {
+        String isi = Files.readString(Path.of("docker/redis/mulai-redis.sh"));
+
+        assertThat(isi)
+                .as("backslash dibaca Redis sebagai escape di redis.conf, sehingga password "
+                        + "yang dipakai berbeda dari isi berkas secret (gejala: NOAUTH)")
+                .contains("atau backslash");
     }
 
     @Test

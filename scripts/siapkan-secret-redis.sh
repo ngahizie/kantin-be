@@ -31,9 +31,13 @@ if [ -z "${password}" ]; then
     exit 1
 fi
 
+# Sama dengan penjagaan di docker/redis/mulai-redis.sh: spasi/tab memotong
+# nilai di redis.conf, tanda kutip menutup string lebih awal, dan backslash
+# dibaca Redis sebagai escape sehingga password yang dipakai berbeda dari isi
+# berkas secret (gejala: NOAUTH yang membingungkan).
 case "$password" in
-    *[[:space:]\"]*)
-        echo "GAGAL: REDIS_PASSWORD mengandung spasi, tab, atau tanda kutip (\")." >&2
+    *[[:space:]]* | *'"'* | *\*)
+        echo "GAGAL: REDIS_PASSWORD mengandung spasi, tab, tanda kutip (\"), atau backslash (\)" >&2
         echo "redis.conf tidak bisa memuat nilai seperti itu; ganti passwordnya." >&2
         exit 1
         ;;
@@ -46,3 +50,7 @@ chmod 600 "$tujuan" 2>/dev/null || true
 
 echo "ok: $tujuan dibuat (0600, $(wc -c < "$tujuan" | tr -d ' ') byte)"
 echo "Isinya sama dengan REDIS_PASSWORD di $berkas_env. Berkas ini gitignored."
+echo ""
+echo "WAJIB dijalankan ULANG setiap kali REDIS_PASSWORD diganti: berkas ini tidak"
+echo "ikut berubah sendiri, dan Redis akan tetap memakai password lama (aplikasi"
+echo "lalu kena NOAUTH) sampai container dibuat ulang."
