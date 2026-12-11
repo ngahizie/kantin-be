@@ -53,6 +53,10 @@ class OpnameBatchIT {
         jdbc.execute("TRUNCATE TABLE riwayat_stok, stok CASCADE");
 
         FixtureInduk.sekolah(jdbc, SEKOLAH);
+        // Sekolah lain dipakai menuSekolahLainDitolak(). Dulu tidak dibuat di sini
+        // sehingga uji hanya lulus bila kelas lain sudah membuat sekolah 2 di DB
+        // Testcontainers bersama — kelas ini gagal bila dijalankan sendirian.
+        FixtureInduk.sekolah(jdbc, SEKOLAH_LAIN);
         jdbc.execute("TRUNCATE TABLE menu CASCADE");
         menu(MENU_A, SEKOLAH, "Nasi Uduk");
         menu(MENU_B, SEKOLAH, "Es Jeruk");
