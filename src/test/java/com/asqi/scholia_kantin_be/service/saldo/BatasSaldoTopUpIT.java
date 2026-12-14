@@ -3,6 +3,7 @@ package com.asqi.scholia_kantin_be.service.saldo;
 import com.asqi.scholia_kantin_be.component.exception.ConflictException;
 import com.asqi.scholia_kantin_be.component.exception.InvalidOperationException;
 import com.asqi.scholia_kantin_be.dto.konfigurasi.PengaturanKantinRequest;
+import com.asqi.scholia_kantin_be.enums.ArahMutasi;
 import com.asqi.scholia_kantin_be.enums.JenisMutasiSaldo;
 import com.asqi.scholia_kantin_be.enums.SubjekTipe;
 import com.asqi.scholia_kantin_be.service.kasir.LedgerSaldoService;
@@ -31,6 +32,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * top-up di luar rentang min/maks ditolak, dan top-up yang membuat saldo
  * melebihi plafon (per siswa) ditolak — termasuk saat dua
  * top-up nyaris bersamaan (ditegakkan di seksi terkunci ledger).
+ *
+ * <p>Sejak issue #533 plafon juga ditegakkan pada <b>koreksi bendahara</b>
+ * (arah KREDIT), sedangkan koreksi DEBIT tetap bebas agar pembalik selalu
+ * bisa menurunkan saldo.
  */
 @SpringBootTest
 @Import(TestcontainersConfig.class)
@@ -174,5 +179,62 @@ class BatasSaldoTopUpIT {
 
         // Saldo tetap 20.000 (kredit kedua di-rollback).
         assertThat(ledgerSaldo.saldo(SEKOLAH, SISWA)).isEqualTo(20_000L);
+    }
+
+    // ---------------------------------------------------------------
+    // Issue #533 — plafon juga berlaku pada koreksi bendahara (KREDIT).
+    // ---------------------------------------------------------------
+
+    @Test
+    @DisplayName("#533: koreksi kredit melebihi batas saldo siswa ditolak; saldo tidak bertambah")
+    void tolakKoreksiKreditMelebihiBatasSaldo() {
+        aturBatas(null, null, 100_000L);
+        saldoTopUp.koreksi(SEKOLAH, SISWA, ArahMutasi.KREDIT, 90_000L,
+                "koreksi awal hasil verifikasi", "BA-533-1", 99L);
+
+        assertThatThrownBy(() -> saldoTopUp.koreksi(SEKOLAH, SISWA, ArahMutasi.KREDIT,
+                20_000L, "koreksi melewati plafon", "BA-533-2", 99L))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("batas maksimum");
+
+        // Koreksi kedua di-rollback: saldo tetap 90.000 dan hanya 1 baris mutasi.
+        assertThat(ledgerSaldo.saldo(SEKOLAH, SISWA)).isEqualTo(90_000L);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM mutasi_saldo WHERE sekolah_id = ? AND siswa_id = ?",
+                Integer.class, SEKOLAH, SISWA)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("#533: koreksi kredit tepat menyentuh batas tetap diterima")
+    void koreksiKreditTepatDiBatasDiterima() {
+        aturBatas(null, null, 100_000L);
+
+        saldoTopUp.koreksi(SEKOLAH, SISWA, ArahMutasi.KREDIT, 100_000L,
+                "koreksi pas di plafon", "BA-533-3", 99L);
+
+        assertThat(ledgerSaldo.saldo(SEKOLAH, SISWA)).isEqualTo(100_000L);
+    }
+
+    @Test
+    @DisplayName("#533: koreksi debit saat saldo di plafon tetap berhasil (tidak ikut diblokir)")
+    void koreksiDebitSaatSaldoDiPlafonTetapBerhasil() {
+        aturBatas(null, null, 100_000L);
+        saldoTopUp.koreksi(SEKOLAH, SISWA, ArahMutasi.KREDIT, 100_000L,
+                "isi sampai plafon", "BA-533-4", 99L);
+
+        // Pembalik: justru harus selalu bisa menurunkan saldo dari plafon.
+        saldoTopUp.koreksi(SEKOLAH, SISWA, ArahMutasi.DEBIT, 30_000L,
+                "batalkan sebagian koreksi", "BA-533-5", 99L);
+
+        assertThat(ledgerSaldo.saldo(SEKOLAH, SISWA)).isEqualTo(70_000L);
+    }
+
+    @Test
+    @DisplayName("#533: tanpa pengaturan plafon → koreksi kredit besar tetap diterima")
+    void koreksiKreditTanpaPengaturanTanpaBatas() {
+        saldoTopUp.koreksi(SEKOLAH_LAIN, SISWA_LAIN, ArahMutasi.KREDIT, 5_000_000L,
+                "sekolah tanpa plafon", "BA-533-6", 99L);
+
+        assertThat(ledgerSaldo.saldo(SEKOLAH_LAIN, SISWA_LAIN)).isEqualTo(5_000_000L);
     }
 }
