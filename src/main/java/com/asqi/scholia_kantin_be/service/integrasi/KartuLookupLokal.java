@@ -100,6 +100,7 @@ public class KartuLookupLokal implements KartuLookupPort {
                 .siswaId(siswa.getId())
                 .nama(siswa.getNama())
                 .kelas(siswa.getKelas())
+                .nis(siswa.getNis())
                 .fotoUrl(siswa.getFotoUrl())
                 .limitHarian(limitHarian)
                 .menuDiblokir(menuDiblokir)

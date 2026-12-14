@@ -34,6 +34,12 @@ public class InfoKartu {
     /** Kelas (khusus siswa; null untuk Kartu Tamu). */
     private final String kelas;
 
+    /**
+     * NIS siswa (null untuk Kartu Tamu, atau bila sumber lookup tidak
+     * menyertakan NIS). Dipakai struk kasir agar identitas pembeli jelas.
+     */
+    private final String nis;
+
     private final String fotoUrl;
 
     /**

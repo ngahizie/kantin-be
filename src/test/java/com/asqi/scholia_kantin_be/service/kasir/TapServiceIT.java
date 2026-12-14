@@ -139,6 +139,7 @@ class TapServiceIT {
         assertThat(resp.getSaldoSisa()).isEqualTo(29_000L);
         assertThat(resp.getNama()).isEqualTo("Budi");
         assertThat(resp.getKelas()).isEqualTo("5A");
+        assertThat(resp.getNis()).isEqualTo("NIS-0007");
 
         assertThat(ledgerSaldo.saldo(SEKOLAH, SISWA)).isEqualTo(29_000L);
         assertThat(ledgerStok.stok(SEKOLAH, MENU_NASI)).isEqualTo(18);
@@ -532,7 +533,7 @@ class TapServiceIT {
                     return InfoKartu.builder()
                             .dikenal(true).diblokir(false)
                             .subjekTipe(SubjekTipe.SISWA).siswaId(SISWA)
-                            .nama("Budi").kelas("5A")
+                            .nama("Budi").kelas("5A").nis("NIS-0007")
                             .limitHarian(1_000_000L)
                             .build();
                 }
