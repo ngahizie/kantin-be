@@ -123,7 +123,9 @@ public class S3Storage {
      * @param nilai nilai konfigurasi mentah ({@code minio.access-key}/{@code minio.secret-key})
      * @return {@code true} bila nilai bisa dipakai sebagai kredensial asli
      */
-    static boolean kredensialTerisi(String nilai) {
+    // Public sejak #541: PemeriksaKredensialStorage memakai predikat yang SAMA
+    // agar aturan "apa itu placeholder" tidak bercabang dua tempat.
+    public static boolean kredensialTerisi(String nilai) {
         if (nilai == null || nilai.isBlank()) {
             return false;
         }
