@@ -209,6 +209,8 @@ class TapServiceIT {
         TapResponse kedua = tapService.tap(SEKOLAH, petugas, request("tap-dup", 1, 0));
 
         assertThat(kedua.getTransaksiId()).isEqualTo(pertama.getTransaksiId());
+        // Jalur replay membangun ulang respons dari lookup kartu — NIS harus ikut.
+        assertThat(kedua.getNis()).isEqualTo("NIS-0007");
         assertThat(ledgerSaldo.saldo(SEKOLAH, SISWA)).isEqualTo(42_000L); // hanya sekali 8.000
         assertThat(ledgerStok.stok(SEKOLAH, MENU_NASI)).isEqualTo(19);
 
@@ -366,6 +368,10 @@ class TapServiceIT {
         TapResponse a = tapService.konfirmasi(SEKOLAH, pending.getPendingId(), petugas);
         TapResponse b = tapService.konfirmasi(SEKOLAH, pending.getPendingId(), petugas);
 
+        // Jalur "menunggu konfirmasi" dan konfirmasi sama-sama mengisi NIS.
+        assertThat(pending.getNis()).isEqualTo("NIS-0007");
+        assertThat(a.getNis()).isEqualTo("NIS-0007");
+        assertThat(b.getNis()).isEqualTo("NIS-0007");
         assertThat(b.getTransaksiId()).isEqualTo(a.getTransaksiId());
         assertThat(ledgerSaldo.saldo(SEKOLAH, SISWA)).isEqualTo(42_000L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transaksi", Integer.class)).isEqualTo(1);
@@ -433,6 +439,7 @@ class TapServiceIT {
         assertThat(resp.getKembalian()).isEqualTo(4_000L);
         assertThat(resp.getSaldoSisa()).isNull();
         assertThat(resp.getNama()).isNull();
+        assertThat(resp.getNis()).isNull();
 
         // Saldo siswa tidak tersentuh (tidak ada mutasi DEBIT baru)...
         assertThat(ledgerSaldo.saldo(SEKOLAH, SISWA)).isEqualTo(50_000L);

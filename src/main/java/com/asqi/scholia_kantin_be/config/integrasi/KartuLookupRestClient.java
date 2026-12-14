@@ -88,7 +88,12 @@ public class KartuLookupRestClient extends IntegrasiRestSupport implements Kartu
                 ? teks(d.get("kelas"), "namaKelas") : null;
         String foto = teks(d, "fotoAnakUrl");
         // NIS ikut bila kontrak admin-be mengirimkannya; null bila tidak.
+        // String kosong dinormalkan ke null agar konsumen `!= null` tidak
+        // menampilkan baris NIS kosong.
         String nis = teks(d, "nis");
+        if (nis != null && nis.isBlank()) {
+            nis = null;
+        }
         return InfoKartu.builder()
                 .dikenal(true)
                 .diblokir(false)
