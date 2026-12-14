@@ -167,6 +167,41 @@ Optional<Siswa> findByRfidUid(String rfidUid);
 - **Demo.** `CariSiswaDemo` membaca fixture seed lokal `dev_siswa_rfid` (bukan identitas produksi), sehingga perilaku kontrak sama tanpa data palsu.
 - **Sisa koordinasi admin-be.** Pastikan field `rfidUid` benar-benar ada pada isi permintaan `/api/siswa/{id}` untuk peran mesin kantin-be; bila belum, endpoint tetap berjalan dengan `ditemukan=false`.
 
+### 4.7 Kontrak respons lookup kartu — termasuk `nis` (issue #537, lanjutan #534)
+
+Endpoint: `GET {base-url}{path}`, `path` default `/api/siswa/cek-kartu/{rfidUid}` (`kantin.integrasi.kartu-lookup.path`). Adapter: `KartuLookupRestClient` (`@ConditionalOnProperty kantin.integrasi.kartu-lookup.enabled=true`).
+
+**Field yang dibaca kantin-be** (bentuk `data` boleh di root atau di dalam `{"data": …}` — `IntegrasiRestSupport.data()` menangani keduanya):
+
+| Field | Wajib | Tipe | Dipakai untuk |
+|---|---|---|---|
+| `id` | **ya** | number | `InfoKartu.siswaId`; tanpa `id` kartu dianggap **tidak dikenal** |
+| `namaLengkap` | ya | string | nama pembeli di dialog kasir & struk |
+| `kelas.namaKelas` | tidak | string | baris kelas di struk |
+| `fotoAnakUrl` | tidak | string | verifikasi visual kasir |
+| `nis` | **ya** (sejak #534) | string (number ditoleransi) | baris **NIS** di struk kasir |
+
+Contoh respons yang diharapkan:
+
+```json
+{
+  "status": "success",
+  "data": {
+    "id": 107,
+    "nis": "24250012",
+    "namaLengkap": "Alya Rahmawati",
+    "kelas": { "namaKelas": "7C" },
+    "fotoAnakUrl": "https://…/foto.jpg"
+  }
+}
+```
+
+**Perilaku bila `nis` tidak dikirim (status saat ini, #537).** kantin-be tetap menerima kartunya dan mengisi `nis=null`, sehingga struk menampilkan `NIS: -` — sama seperti sebelum #534, tanpa error. Kondisi itu **tidak lagi senyap**: setiap lookup dikenali tanpa `nis` menaikkan counter `kantin_integrasi_kartu_lookup_tanpa_nis_total` (`MetrikKartuLookup`, alert di `docs/OBSERVABILITY.md` §4). String kosong/spasi dinormalkan ke `null` agar tidak tampil sebagai baris NIS kosong.
+
+**Bukti parsing (fixture, bukan asumsi).** `KartuLookupRestClientParseTest` mengunci lima bentuk payload: `nis` string, `nis` number, `nis` tidak ada (counter naik), `nis` kosong (counter naik), dan payload tanpa `id` (tidak dikenal, counter **tidak** naik — lookup gagal bukan bukti kontrak kurang). Bila admin-be mengubah bentuk respons, uji itu yang gagal lebih dulu, bukan struk di sekolah.
+
+**Yang masih harus dilakukan admin-be:** pastikan `nis` ada pada respons `cek-kartu` (atau kirim satu contoh respons nyata untuk dijadikan fixture) — dilacak di #537.
+
 ---
 
 ## 5. Top-up Online (callback-be) — `POST /api/internal/topup-online`

@@ -239,7 +239,9 @@ class AdapterRestWireMockTest {
         e.setBaseUrl(wm.baseUrl());
         e.setBackoffMs(10);
         // Lookup hanya ke admin-be (kartu tamu tidak lagi punya jalur saldo sendiri).
-        return new KartuLookupRestClient(p);
+        return new KartuLookupRestClient(p,
+                new com.asqi.scholia_kantin_be.component.metrics.MetrikKartuLookup(
+                        new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
     }
 
     @Test

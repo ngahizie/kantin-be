@@ -92,6 +92,10 @@ sum by (reason) (increase(ratelimit_bypass_total[5m]))
 
 # Kejadian fail-open pada adapter integrasi & cache Redis selama 5 menit terakhir
 sum by (adapter) (increase(integrasi_fail_open_total[5m]))
+
+# Lookup kartu dikenali tetapi respons admin-be tidak memuat nis (issue #537).
+# Naik = kontrak admin-be belum mengirim nis; struk kasir menampilkan "NIS: -".
+sum(increase(kantin_integrasi_kartu_lookup_tanpa_nis_total[15m]))
 ```
 
 ```yaml
@@ -124,6 +128,19 @@ groups:
         annotations:
           summary: "Adapter/cache {{ $labels.adapter }} mengalami fail-open > 5 menit"
           description: "Kegagalan koneksi ke layanan eksternal atau Redis memicu fallback fail-open. Periksa konektivitas adapter terkait."
+
+      # Issue #537: hanya relevan bila mode integrasi lookup kartu menyala.
+      # Mode lokal/demo tidak pernah menaikkan counter ini (NIS dibaca dari tabel
+      # siswa), jadi alert ini sekaligus penanda "integrasi aktif tapi kontrak
+      # admin-be belum lengkap".
+      - alert: KartuLookupTanpaNis
+        expr: sum(increase(kantin_integrasi_kartu_lookup_tanpa_nis_total[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Respons cek-kartu admin-be tidak memuat nis — struk menampilkan '-'"
+          description: "kantin-be membaca nis dari /api/siswa/cek-kartu/{rfidUid}. Bila admin-be tidak mengirimnya, identitas siswa di struk hilang tanpa error. Lihat issue #537 / INTEGRATIONS.md §4.7."
 ```
 
 ### Status verifikasi alert (issue #505)

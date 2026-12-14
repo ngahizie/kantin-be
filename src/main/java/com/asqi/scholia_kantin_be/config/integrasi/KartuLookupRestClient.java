@@ -1,5 +1,6 @@
 package com.asqi.scholia_kantin_be.config.integrasi;
 
+import com.asqi.scholia_kantin_be.component.metrics.MetrikKartuLookup;
 import com.asqi.scholia_kantin_be.enums.SubjekTipe;
 import com.asqi.scholia_kantin_be.helper.MaskingKartu;
 import com.asqi.scholia_kantin_be.service.integrasi.InfoKartu;
@@ -36,8 +37,12 @@ public class KartuLookupRestClient extends IntegrasiRestSupport implements Kartu
     /** Path default cek pemilik kartu siswa (Q7). */
     public static final String PATH_DEFAULT = "/api/siswa/cek-kartu/{rfidUid}";
 
-    public KartuLookupRestClient(IntegrasiRestProperties properties) {
+    /** Pencatat payload tanpa NIS (#537) — satu-satunya sinyal di mode integrasi. */
+    private final MetrikKartuLookup metrik;
+
+    public KartuLookupRestClient(IntegrasiRestProperties properties, MetrikKartuLookup metrik) {
         super("KartuLookup", properties.getKartuLookup());
+        this.metrik = metrik;
     }
 
     @Override
@@ -73,7 +78,14 @@ public class KartuLookupRestClient extends IntegrasiRestSupport implements Kartu
         }
     }
 
-    private InfoKartu parseSiswa(String json) {
+    /**
+     * Memetakan payload {@code data} admin-be ke {@link InfoKartu}.
+     *
+     * <p>Package-private (bukan private) agar dapat diuji langsung dengan fixture
+     * JSON tanpa menyalakan WireMock/HTTP — kontraknya milik tim lain, jadi
+     * bentuk payload-nya justru yang paling perlu dikunci uji (issue #537).
+     */
+    InfoKartu parseSiswa(String json) {
         if (json == null || json.isBlank()) {
             return InfoKartu.tidakDikenal();
         }
@@ -93,6 +105,11 @@ public class KartuLookupRestClient extends IntegrasiRestSupport implements Kartu
         String nis = teks(d, "nis");
         if (nis != null && nis.isBlank()) {
             nis = null;
+        }
+        if (nis == null) {
+            // Kontrak admin-be belum menjamin field ini (#537). Tanpa counter,
+            // struk yang menampilkan '-' tidak meninggalkan jejak apa pun.
+            metrik.tanpaNis();
         }
         return InfoKartu.builder()
                 .dikenal(true)
