@@ -98,7 +98,9 @@ class LogMaskingIntegrasiTest {
         e.setBaseUrl(wm.baseUrl());
         e.setMaxAttempts(maxAttempts);
         e.setBackoffMs(5);
-        return new KartuLookupRestClient(p);
+        return new KartuLookupRestClient(p,
+                new com.asqi.scholia_kantin_be.component.metrics.MetrikKartuLookup(
+                        new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
     }
 
     private KartuLookupRestClient kartuLookupMati() {
@@ -108,7 +110,9 @@ class LogMaskingIntegrasiTest {
         e.setBaseUrl(BASE_URL_MATI);
         e.setMaxAttempts(2);
         e.setBackoffMs(5);
-        return new KartuLookupRestClient(p);
+        return new KartuLookupRestClient(p,
+                new com.asqi.scholia_kantin_be.component.metrics.MetrikKartuLookup(
+                        new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
     }
 
     private UidSiswaRestClient uidSiswa(int maxAttempts) {
