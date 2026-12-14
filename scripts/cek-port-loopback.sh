@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Cek port container tidak terbuka ke semua antarmuka (issue #504).
+# Cek port container tidak terbuka ke semua antarmuka (issue #504, #539).
 #
 # Latar: berkas override compose dev memakai `ports: !override`, dan `!override`
 # MENGGANTI mapping. Menulis "6379:6379" di sana membuka Redis ke semua
 # antarmuka dan membatalkan pengamanan #434 — password dev menjadi satu-satunya
 # penghalang bagi perangkat lain di LAN/VPN.
 #
+# Sejak #539 daftar bawaan ikut memeriksa `kantin-minio`: object storage
+# mempublikasikan S3 API (9000) DAN console admin (9001), sehingga port
+# terbuka di sana lebih berbahaya daripada Redis (console tidak punya
+# rate-limit/fail2ban).
+#
 # Pemakaian:
-#   bash scripts/cek-port-loopback.sh            # periksa kantin-redis & kantin-postgres
-#   bash scripts/cek-port-loopback.sh redis      # periksa satu container
+#   bash scripts/cek-port-loopback.sh            # redis + postgres + minio
+#   bash scripts/cek-port-loopback.sh kantin-redis   # periksa satu container
 #
 # Keluar 0 = semua port loopback, 1 = ada yang terbuka ATAU container mati,
 # 2 = docker tak tersedia (skrip tidak pernah "lulus" tanpa memeriksa).
@@ -27,7 +32,7 @@ fi
 if [ "$#" -gt 0 ]; then
     containers=("$@")
 else
-    containers=(kantin-redis kantin-postgres)
+    containers=(kantin-redis kantin-postgres kantin-minio)
 fi
 
 gagal=0
@@ -62,9 +67,11 @@ done
 
 if [ "$gagal" -ne 0 ]; then
     echo "" >&2
-    echo "Perbaiki berkas override compose (lihat README-DEV.md):" >&2
+    echo "Perbaiki berkas override compose (lihat README-DEV.md). Contoh:" >&2
     echo '  ports: !override' >&2
     echo '    - "127.0.0.1:6379:6379"' >&2
+    echo '    - "127.0.0.1:9000:9000"   # MinIO S3 API' >&2
+    echo '    - "127.0.0.1:9001:9001"   # MinIO console admin' >&2
     exit 1
 fi
 echo "Semua port container terikat ke loopback."

@@ -74,11 +74,14 @@ Yang jalan: **PostgreSQL 18** (`127.0.0.1:5432`, db `kantin_db`) dan **Redis 7**
 > ```
 >
 > `ComposePortLoopbackTest` menjaga berkas compose yang **di-track** tetap
-> loopback (uji ini gagal bila ada `"6379:6379"` di repo). Berkas di `_local-run/`
-> tidak ter-track, jadi pemeriksaan `docker port` di atas tetap perlu dijalankan
-> per mesin — atau jalankan `bash scripts/cek-port-loopback.sh`, yang memeriksa
-> `kantin-redis` dan `kantin-postgres` sekaligus dan keluar dengan status 1 bila
-> ada port terbuka ke `0.0.0.0`.
+> loopback (uji ini gagal bila ada `"6379:6379"` di repo). Sejak **#539** uji
+> yang sama juga memeriksa `_local-run/*.yml` **bila direktori itu ada**, jadi
+> mesin dev ikut terjaga — termasuk service `kantin-minio` yang menambahkan
+> port 9000 (S3 API) dan 9001 (console admin). Di CI direktori itu tidak ada,
+> sehingga bagian tersebut di-skip; pemeriksaan `docker port` di atas tetap
+> perlu dijalankan per mesin — atau jalankan `bash scripts/cek-port-loopback.sh`,
+> yang memeriksa `kantin-redis`, `kantin-postgres`, **dan `kantin-minio`**
+> sekaligus dan keluar dengan status 1 bila ada port terbuka ke `0.0.0.0`.
 
 > **Sejak issue #433 (peran DB least-privilege):** container membuat **dua role**
 > lewat `scripts/peran-db/buat-peran.sql` — `kantin_owner` (DDL, dipakai Flyway)
@@ -198,13 +201,27 @@ Redis dipakai untuk: cache umum, blacklist token, rate limit.
 
 Dipakai untuk nota barang masuk & foto stok. Helper: `helper/S3Storage.java`.
 
-MinIO lokal:
+MinIO lokal — **port wajib `127.0.0.1`** dan kredensial **tidak boleh** default
+(issue #539, lanjutan #434/#504):
 
 ```bash
-docker run -d --name kantin-minio -p 9000:9000 -p 9001:9001 \
-  -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
+# Port: console admin (9001) tidak punya rate-limit/fail2ban. Membuka ke
+# 0.0.0.0 membuat siapa pun di LAN/VPN bisa mencoba kredensial.
+# Kredensial: jangan pakai minioadmin/minioadmin — ambil dari .env.
+docker run -d --name kantin-minio \
+  -p 127.0.0.1:9000:9000 -p 127.0.0.1:9001:9001 \
+  -e MINIO_ROOT_USER="$MINIO_ACCESS_KEY" \
+  -e MINIO_ROOT_PASSWORD="$MINIO_SECRET_KEY" \
   minio/minio server /data --console-address ":9001"
 ```
+
+> **Jangan tambahkan `user: root`.** Image MinIO resmi maupun
+> `cleanstart/minio` sudah berjalan non-root (uid `65532`); menimpanya menjadi
+> root hanya memperlebar dampak bila terjadi RCE. Bila volume lama bermasalah
+> permission, perbaiki sekali dengan
+> `docker run --rm -v <volume>:/data alpine chown -R 65532:65532 /data`.
+> `ComposePortLoopbackTest` dan `scripts/cek-port-loopback.sh` menegakkan dua
+> aturan ini untuk service MinIO.
 
 Buat bucket `kantin` lewat console `http://localhost:9001`, lalu isi
 `minio.access-key` / `minio.secret-key` di config lokal.
