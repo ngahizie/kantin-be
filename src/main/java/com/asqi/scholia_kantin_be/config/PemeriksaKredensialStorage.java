@@ -1,12 +1,12 @@
 package com.asqi.scholia_kantin_be.config;
 
 import com.asqi.scholia_kantin_be.helper.S3Storage;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -44,7 +44,6 @@ import java.util.Locale;
  * gagal = start digagalkan.
  */
 @Component
-@RequiredArgsConstructor
 @Slf4j
 public class PemeriksaKredensialStorage {
 
@@ -66,6 +65,14 @@ public class PemeriksaKredensialStorage {
     /** Profil yang dikecualikan (dev/uji); semua profil aktif harus ada di sini. */
     private final List<String> dikecualikanProfil;
 
+    /**
+     * Konstruktor Spring. {@code @Autowired} wajib eksplisit karena ada konstruktor
+     * kedua untuk unit test di bawah: tanpa penanda ini Spring tidak bisa memilih
+     * konstruktor mana yang dipakai dan konteks gagal start (CI PR #550 pada
+     * {@code 6c8fa9f}, ketika {@code @RequiredArgsConstructor} ikut membangkitkan
+     * konstruktor {@code (Environment, List)} di samping konstruktor ini).
+     */
+    @Autowired
     public PemeriksaKredensialStorage(Environment environment,
             @Value("${kantin.storage.dikecualikan-profil:" + DIKECUALIKAN_DEFAULT + "}")
             String dikecualikanProfil) {
@@ -74,6 +81,12 @@ public class PemeriksaKredensialStorage {
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .toList();
+    }
+
+    /** Konstruktor unit test: daftar pengecualian diberikan langsung, tanpa Spring. */
+    PemeriksaKredensialStorage(Environment environment, List<String> dikecualikanProfil) {
+        this.environment = environment;
+        this.dikecualikanProfil = List.copyOf(dikecualikanProfil);
     }
 
     @EventListener(ApplicationReadyEvent.class)
