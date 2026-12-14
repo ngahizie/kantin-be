@@ -107,6 +107,8 @@ class KartuLookupUidCaseIT {
         assertThat(campur.getSiswaId()).isEqualTo(kapital.getSiswaId());
         assertThat(berspasi.getSiswaId()).isEqualTo(kapital.getSiswaId());
         assertThat(kecil.getNama()).isEqualTo(kapital.getNama());
+        // Struk kasir memakai NIS dari lookup; pastikan lookup lokal mengisinya.
+        assertThat(kapital.getNis()).isEqualTo("NIS-" + SISWA);
     }
 
     @Test

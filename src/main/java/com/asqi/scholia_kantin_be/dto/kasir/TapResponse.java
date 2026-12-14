@@ -30,6 +30,8 @@ public class TapResponse {
 
     /** Kelas (khusus siswa; null untuk tunai tanpa kartu). */
     private String kelas;
+    /** NIS siswa untuk struk (null untuk tunai tanpa kartu / kartu tamu). */
+    private String nis;
 
     /** URL foto untuk verifikasi visual (null bila tidak ada). */
     private String fotoUrl;

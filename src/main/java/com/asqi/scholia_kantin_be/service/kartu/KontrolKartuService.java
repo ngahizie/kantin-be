@@ -291,6 +291,7 @@ public class KontrolKartuService {
                 .siswaId(siswaId)
                 .nama(kartu.getNama())
                 .kelas(kartu.getKelas())
+                .nis(kartu.getNis())
                 .fotoUrl(kartu.getFotoUrl())
                 .limitHarian(limit)
                 .menuDiblokir(menu.isEmpty() ? null : menu)
