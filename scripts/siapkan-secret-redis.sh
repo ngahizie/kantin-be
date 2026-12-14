@@ -48,7 +48,12 @@ umask 077
 printf '%s' "$password" > "$tujuan"
 chmod 600 "$tujuan" 2>/dev/null || true
 
-echo "ok: $tujuan dibuat (0600, $(wc -c < "$tujuan" | tr -d ' ') byte)"
+mode=$(stat -c '%a' "$tujuan" 2>/dev/null || stat -f '%Lp' "$tujuan" 2>/dev/null || echo "?")
+echo "ok: $tujuan dibuat ($(wc -c < "$tujuan" | tr -d ' ') byte, izin $mode)"
+if [ "$mode" != "600" ]; then
+    echo "    PERINGATAN: filesystem ini tidak menegakkan mode 0600 (izin aktual $mode)." >&2
+    echo "    Berkas tetap aman selama .secrets/ gitignored dan tidak disalin keluar repo." >&2
+fi
 echo "Isinya sama dengan REDIS_PASSWORD di $berkas_env. Berkas ini gitignored."
 echo ""
 echo "WAJIB dijalankan ULANG setiap kali REDIS_PASSWORD diganti: berkas ini tidak"

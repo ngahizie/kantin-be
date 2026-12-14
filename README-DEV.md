@@ -201,17 +201,23 @@ Redis dipakai untuk: cache umum, blacklist token, rate limit.
 
 Dipakai untuk nota barang masuk & foto stok. Helper: `helper/S3Storage.java`.
 
-MinIO lokal — **port wajib `127.0.0.1`** dan kredensial **tidak boleh** default
-(issue #539, lanjutan #434/#504):
+MinIO lokal — **port wajib `127.0.0.1`** dan kredensial **lewat berkas secret**
+(issue #539 + #541, lanjutan #434/#504):
 
 ```bash
 # Port: console admin (9001) tidak punya rate-limit/fail2ban. Membuka ke
 # 0.0.0.0 membuat siapa pun di LAN/VPN bisa mencoba kredensial.
-# Kredensial: jangan pakai minioadmin/minioadmin — ambil dari .env.
+# Kredensial: JANGAN pakai `-e MINIO_ROOT_PASSWORD=...` maupun default
+# minioadmin — keduanya terbaca lewat `docker inspect`. Pakai berkas secret:
+bash scripts/siapkan-secret-minio.sh   # .secrets/minio_root_user + minio_root_password (0600)
+# Mount HANYA dua berkas itu, jangan seluruh .secrets/: direktori yang sama
+# menyimpan password Redis (#522), dan container MinIO tidak perlu membacanya.
 docker run -d --name kantin-minio \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:9001:9001 \
-  -e MINIO_ROOT_USER="$MINIO_ACCESS_KEY" \
-  -e MINIO_ROOT_PASSWORD="$MINIO_SECRET_KEY" \
+  -v "$PWD/.secrets/minio_root_user:/run/secrets/minio_root_user:ro" \
+  -v "$PWD/.secrets/minio_root_password:/run/secrets/minio_root_password:ro" \
+  -e MINIO_ROOT_USER_FILE=/run/secrets/minio_root_user \
+  -e MINIO_ROOT_PASSWORD_FILE=/run/secrets/minio_root_password \
   minio/minio server /data --console-address ":9001"
 ```
 
@@ -224,7 +230,27 @@ docker run -d --name kantin-minio \
 > aturan ini untuk service MinIO.
 
 Buat bucket `kantin` lewat console `http://localhost:9001`, lalu isi
-`minio.access-key` / `minio.secret-key` di config lokal.
+`minio.access-key` / `minio.secret-key` di config lokal dengan nilai yang sama
+(untuk aplikasi, bukan untuk container MinIO).
+
+**Rotasi password.** Jalankan ulang `bash scripts/siapkan-secret-minio.sh`
+setelah mengganti `MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY`, lalu buat ulang
+container-nya: `docker compose up -d --force-recreate kantin-minio` (atau
+`docker rm -f kantin-minio` bila memakai `docker run`). Berkas secret tidak ikut
+berubah sendiri; tanpa langkah ini MinIO tetap memakai kredensial lama dan unggah
+gagal `403`.
+
+Verifikasi — perintah ini **tidak boleh** menampilkan password:
+
+```bash
+docker inspect kantin-minio --format '{{json .Config.Env}}'
+# ["MINIO_ROOT_USER_FILE=/run/secrets/minio_root_user","MINIO_ROOT_PASSWORD_FILE=...", ...]
+```
+
+Di profil `staging`/`produksi`, `PemeriksaKredensialStorage` menolak start bila
+`minio.access-key`/`minio.secret-key` kosong atau masih placeholder — tanpa itu
+aplikasi diam-diam memakai `LocalStorage` dan nota hilang saat container dibuat
+ulang (issue #541).
 
 ---
 
