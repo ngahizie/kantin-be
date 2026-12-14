@@ -38,8 +38,9 @@ periksa_nilai() {
     fi
     # Placeholder dari .env.example tidak boleh lolos menjadi kredensial nyata.
     case "$(printf '%s' "$nilai" | tr '[:upper:]' '[:lower:]')" in
-        \<*\>*|*ganti*|minioadmin)
+        \<*\>*|*ganti*|minioadmin|minioadmin123)
             echo "GAGAL: $nama masih bernilai placeholder/default ('$nilai')." >&2
+            echo "Placeholder <GANTI_...>, kata 'ganti', dan default image (minioadmin/minioadmin123) ditolak." >&2
             echo "Ganti dengan kredensial asli dulu (mis. 32 hex acak)." >&2
             return 1
             ;;
@@ -59,8 +60,11 @@ sandi=$(baca MINIO_SECRET_KEY)
 periksa_nilai MINIO_ACCESS_KEY "$pengguna" || exit 1
 periksa_nilai MINIO_SECRET_KEY "$sandi" || exit 1
 
-mkdir -p "$direktori"
+# umask HARUS sebelum mkdir: bila direktori dibuat lebih dulu, ia bisa lahir 0755
+# dan nama berkas secret bisa dienumerasi walau isinya 0600.
 umask 077
+mkdir -p "$direktori"
+chmod 700 "$direktori" 2>/dev/null || true
 printf '%s' "$pengguna" > "$direktori/minio_root_user"
 printf '%s' "$sandi" > "$direktori/minio_root_password"
 chmod 600 "$direktori/minio_root_user" "$direktori/minio_root_password" 2>/dev/null || true

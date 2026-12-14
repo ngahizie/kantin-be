@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -24,10 +25,19 @@ import java.util.Locale;
  * staging/produksi akibatnya berbeda: unggah nota/foto ditulis ke disk container
  * yang <b>hilang saat container dibuat ulang</b>, tanpa satu pun error di startup.
  *
- * <p>Karena itu pemeriksa ini <b>fail-closed</b> di profil produksi: aplikasi
- * menolak start bila {@code minio.access-key}/{@code minio.secret-key} kosong
- * atau masih placeholder. Di profil lain (dev/demo/test) hanya dicatat INFO,
- * supaya salinan {@code .env.example} tidak mematahkan pengembangan lokal.
+ * <p>Karena itu pemeriksa ini <b>fail-closed</b>: aplikasi menolak start bila
+ * {@code minio.access-key}/{@code minio.secret-key} kosong, placeholder, atau
+ * default bawaan image — <b>kecuali</b> seluruh profil aktif termasuk daftar
+ * pengecualian dev ({@code kantin.storage.dikecualikan-profil}, default
+ * {@code local,test,demo,loadtest}). Profil yang tidak dikenal (mis. nama profil
+ * server/sekolah) karena itu <b>tetap diperiksa</b> — versi pertama pemeriksa ini
+ * memakai daftar positif {@code staging/produksi/prod}, sehingga profil tak
+ * terdaftar lolos diam-diam ke {@code LocalStorage}; itu justru kegagalan yang
+ * mau dicegah (review PR #550).
+ *
+ * <p>Logika pengecualian mengikuti {@code PemeriksaTlsDatabase.profilDev()}:
+ * tanpa profil aktif sama sekali dianggap dev (unit/IT tanpa profil), selain itu
+ * <b>semua</b> profil aktif harus ada di daftar pengecualian.
  *
  * <p>Pola mengikuti {@code PemeriksaTopologiDatabase} dan
  * {@code PemeriksaIntegrasiProduksi}: pemeriksaan saat {@code ApplicationReadyEvent},
@@ -38,15 +48,8 @@ import java.util.Locale;
 @Slf4j
 public class PemeriksaKredensialStorage {
 
-    /**
-     * Profil yang dianggap "produksi" untuk pemeriksaan ini.
-     *
-     * <p>Daftar positif (bukan "semua kecuali local") agar profil uji
-     * ({@code test}, {@code local}, {@code demo}, {@code loadtest}) tidak pernah
-     * ikut gagal — banyak IT menjalankan aplikasi dengan profil tersebut dan
-     * tidak berurusan dengan MinIO.
-     */
-    static final List<String> PROFIL_PRODUKSI = List.of("staging", "produksi", "production", "prod");
+    /** Default daftar pengecualian dev bila properti tidak diset. */
+    static final String DIKECUALIKAN_DEFAULT = "local,test,demo,loadtest";
 
     /**
      * Kredensial default bawaan image MinIO.
@@ -60,12 +63,25 @@ public class PemeriksaKredensialStorage {
 
     private final Environment environment;
 
+    /** Profil yang dikecualikan (dev/uji); semua profil aktif harus ada di sini. */
+    private final List<String> dikecualikanProfil;
+
+    public PemeriksaKredensialStorage(Environment environment,
+            @Value("${kantin.storage.dikecualikan-profil:" + DIKECUALIKAN_DEFAULT + "}")
+            String dikecualikanProfil) {
+        this.environment = environment;
+        this.dikecualikanProfil = Arrays.stream(dikecualikanProfil.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+    }
+
     @EventListener(ApplicationReadyEvent.class)
     public void periksa() {
-        if (!profilProduksi(environment.getActiveProfiles())) {
-            log.info("Penjaga kredensial storage NONAKTIF (profil aktif: {}). "
-                            + "Pemeriksaan hanya berjalan di profil {} (issue #541).",
-                    Arrays.toString(environment.getActiveProfiles()), PROFIL_PRODUKSI);
+        if (profilDev(environment.getActiveProfiles(), dikecualikanProfil)) {
+            log.info("Penjaga kredensial storage NONAKTIF (profil aktif: {}, dikecualikan: {}). "
+                            + "Aktifkan kredensial MinIO asli sebelum deploy ke profil lain (issue #541).",
+                    Arrays.toString(environment.getActiveProfiles()), dikecualikanProfil);
             return;
         }
 
@@ -106,16 +122,21 @@ public class PemeriksaKredensialStorage {
                 && KREDENSIAL_DEFAULT.contains(nilai.trim().toLowerCase(Locale.ROOT));
     }
 
-    /** {@code true} bila salah satu profil aktif termasuk daftar produksi (case-insensitive). */
-    static boolean profilProduksi(String[] profilAktif) {
-        if (profilAktif == null) {
+    /**
+     * {@code true} bila konfigurasi ini boleh memakai kredensial placeholder:
+     * tanpa profil aktif sama sekali, atau <b>seluruh</b> profil aktif termasuk
+     * daftar pengecualian. Profil campuran ({@code local,server}) dan profil tak
+     * dikenal ({@code server}) menghasilkan {@code false} — fail-closed.
+     */
+    static boolean profilDev(String[] profilAktif, List<String> dikecualikan) {
+        if (profilAktif == null || profilAktif.length == 0) {
+            return true; // unit/IT tanpa profil: pola PemeriksaTlsDatabase.profilDev()
+        }
+        if (dikecualikan == null || dikecualikan.isEmpty()) {
             return false;
         }
-        for (String p : profilAktif) {
-            if (p != null && PROFIL_PRODUKSI.contains(p.trim().toLowerCase(Locale.ROOT))) {
-                return true;
-            }
-        }
-        return false;
+        return Arrays.stream(profilAktif)
+                .allMatch(p -> p != null && dikecualikan.stream()
+                        .anyMatch(d -> d.equalsIgnoreCase(p.trim())));
     }
 }

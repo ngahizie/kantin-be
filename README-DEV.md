@@ -210,9 +210,12 @@ MinIO lokal — **port wajib `127.0.0.1`** dan kredensial **lewat berkas secret*
 # Kredensial: JANGAN pakai `-e MINIO_ROOT_PASSWORD=...` maupun default
 # minioadmin — keduanya terbaca lewat `docker inspect`. Pakai berkas secret:
 bash scripts/siapkan-secret-minio.sh   # .secrets/minio_root_user + minio_root_password (0600)
+# Mount HANYA dua berkas itu, jangan seluruh .secrets/: direktori yang sama
+# menyimpan password Redis (#522), dan container MinIO tidak perlu membacanya.
 docker run -d --name kantin-minio \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:9001:9001 \
-  -v "$PWD/.secrets:/run/secrets:ro" \
+  -v "$PWD/.secrets/minio_root_user:/run/secrets/minio_root_user:ro" \
+  -v "$PWD/.secrets/minio_root_password:/run/secrets/minio_root_password:ro" \
   -e MINIO_ROOT_USER_FILE=/run/secrets/minio_root_user \
   -e MINIO_ROOT_PASSWORD_FILE=/run/secrets/minio_root_password \
   minio/minio server /data --console-address ":9001"
