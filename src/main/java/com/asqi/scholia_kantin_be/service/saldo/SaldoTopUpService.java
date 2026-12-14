@@ -219,6 +219,12 @@ public class SaldoTopUpService {
     /**
      * Koreksi saldo oleh bendahara — mutasi pembalik dengan alasan (PRD §9.2).
      *
+     * <p><b>Batas saldo maksimum tetap berlaku</b> untuk arah
+     * {@link ArahMutasi#KREDIT} (issue #533): koreksi yang menambah saldo
+     * ditolak 409 bila membuat saldo melewati plafon sekolah, sama seperti
+     * top-up. Arah {@link ArahMutasi#DEBIT} sengaja tidak dibatasi agar
+     * pembalik selalu bisa menurunkan saldo.
+     *
      * @param arah        {@link ArahMutasi#KREDIT} menambah, {@link ArahMutasi#DEBIT}
      *                    mengurangi (mis. membatalkan top-up salah input).
      * @param referensiId nomor berita acara/referensi koreksi yang <b>unik</b>.
@@ -241,7 +247,7 @@ public class SaldoTopUpService {
                     "Nomor referensi/berita acara koreksi wajib diisi (idempotency)");
         }
 
-        PerintahMutasiSaldo perintah = PerintahMutasiSaldo.builder()
+        PerintahMutasiSaldo.PerintahMutasiSaldoBuilder perintah = PerintahMutasiSaldo.builder()
                 .sekolahId(sekolahId)
                 .siswaId(siswaId)
                 .jenis(JenisMutasiSaldo.KOREKSI)
@@ -250,12 +256,22 @@ public class SaldoTopUpService {
                 .referensiTipe(ReferensiTipe.KOREKSI)
                 .referensiId(referensiId)
                 .keterangan("Koreksi: " + alasan)
-                .aktorId(aktorId)
-                .build();
+                .aktorId(aktorId);
+
+        // PRD §9.2: batas saldo maksimum per siswa tetap berlaku pada koreksi
+        // yang MENAMBAH saldo (issue #533). Sebelumnya hanya top-up tunai/online
+        // yang mengisi batas ini, sehingga bendahara bisa melewati plafon lewat
+        // koreksi KREDIT dan invariant "saldo <= batas maksimum" jebol.
+        // Arah DEBIT sengaja TIDAK dibatasi: koreksi pembalik harus selalu bisa
+        // menurunkan saldo (membatalkan koreksi kredit salah input / void
+        // transaksi sesi tertutup), dan plafon tidak relevan untuk pengurangan.
+        if (arah == ArahMutasi.KREDIT) {
+            perintah.batasSaldoMaksimum(batasSaldoMaksimum(sekolahId));
+        }
 
         HasilMutasiSaldo hasil = (arah == ArahMutasi.KREDIT)
-                ? ledgerSaldo.kredit(perintah)
-                : ledgerSaldo.debit(perintah);
+                ? ledgerSaldo.kredit(perintah.build())
+                : ledgerSaldo.debit(perintah.build());
 
         // Audit hanya untuk mutasi baru (bukan replay idempotent).
         if (!hasil.isIdempotentReplay()) {
