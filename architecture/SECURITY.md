@@ -143,7 +143,7 @@ deteksi anomali A09.
   daftar origin production sebelum rilis.
 - ✅ **Rate limit Redis** (B27, SECURITY.md §7) — fixed-window atomik (Lua),
   per kategori: `auth` 20/menit, mutasi non-auth yang sensitif
-  (kasir/saldo/stok/katalog/kontrol-kartu) 60/menit, request baca umum (`GET`/`HEAD`,
+  (kasir/saldo/stok/katalog/kontrol-kartu/storage) 60/menit, request baca umum (`GET`/`HEAD`,
   termasuk POS) 600/menit, `umum` lainnya
   600/menit. `GET /api/kontrol-kartu/bulk` sengaja tetap `umum` (dipakai layar
   kasir/POS, read-only); biaya kuerinya dibatasi di service — maksimal 100

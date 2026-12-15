@@ -144,6 +144,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/stok")
                 || path.startsWith("/api/katalog")
                 || path.startsWith("/api/kontrol-kartu")
+                // #544: unggah berkas adalah tulis termahal (5–10 MB per request ke
+                // object storage). Di kategori UMUM batas 600/menit berarti ±6 GB
+                // per akun per menit — cukup menghabiskan kuota bucket sebelum ada
+                // yang sadar. Baca berkas (GET /api/storage/file) tetap UMUM karena
+                // syarat `mutasi` di atas.
+                || path.startsWith("/api/storage")
                 // #496: callback top-up online memindahkan uang (kredit saldo) lewat
                 // jalur mesin-ke-mesin; HMAC tetap kontrol utama, batas ketat ini
                 // jaring pengaman bila rahasia internal bocor. GET internal (lookup
