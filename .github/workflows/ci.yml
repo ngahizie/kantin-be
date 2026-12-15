@@ -33,6 +33,13 @@ env:
   # `--ignore-unfixed` dipakai karena base image alpine/JDK sering membawa CVE
   # tanpa patch — tanpa flag ini gate selalu merah lalu diabaikan orang.
   TRIVY_SEVERITY: HIGH,CRITICAL
+  # Image object storage (#542) — dipatok DIGEST, bukan tag. MinIO Community
+  # Edition sejak Okt 2025 source-only & image resmi `minio/minio` dihapus dari
+  # Docker Hub; image sebelumnya (`cleanstart/minio`) tidak bisa dipindai Trivy
+  # (tanpa metadata OS/buildinfo Go → "Not scanned"). Nilai ini WAJIB sama
+  # dengan `image:` di _local-run/docker-compose.apps.yml dan README-DEV §5 —
+  # dijaga oleh ComposeImageDigestTest.
+  MINIO_IMAGE: chainguard/minio@sha256:f6ecf956e424c4c2e1fc441a1066a49bf6fc941712572799185bc9670a595990
 
 jobs:
   test:
@@ -275,5 +282,105 @@ jobs:
           path: |
             sbom-image.cdx.json
             laporan-trivy-image.txt
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # #542: image object storage (MinIO) dipatok digest dan dipindai seperti image
+  # aplikasi. Bedanya: di sini TIDAK ada build — image ditarik dari registry lalu
+  # digest-nya dicocokkan dengan pin di `env`.
+  storage-image:
+    name: Pindai image object storage (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Tarik image & cocokkan digest dengan pin (#542)
+        run: |
+          set -euo pipefail
+          docker pull "$MINIO_IMAGE"
+          dapat=$(docker image inspect "$MINIO_IMAGE" --format '{{index .RepoDigests 0}}')
+          if [ "$dapat" != "$MINIO_IMAGE" ]; then
+            echo "::error::digest tidak cocok — pin=$MINIO_IMAGE dapat=$dapat"
+            exit 1
+          fi
+          echo "OK: digest cocok — $dapat"
+
+      - name: Pasang Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          cache: true
+
+      - name: Buat SBOM image object storage (CycloneDX)
+        run: trivy image --scanners vuln --format cyclonedx --output sbom-storage.cdx.json "$MINIO_IMAGE"
+
+      # Gate #542. Dua hal diperiksa, dan yang kedua sama pentingnya:
+      # (1) tidak ada CVE HIGH/CRITICAL yang sudah ada patch-nya;
+      # (2) pemindaian benar-benar mencakup sesuatu. Image tanpa metadata
+      #     (mis. `cleanstart/minio`) membuat Trivy melapor "Not scanned" dan
+      #     gate hijau TANPA data — pelajaran yang sama dengan #531.
+      - name: Pindai image object storage (gate)
+        run: |
+          set -uo pipefail
+          kode=0
+          trivy image \
+            --scanners vuln \
+            --severity "$TRIVY_SEVERITY" \
+            --ignore-unfixed \
+            --ignorefile .trivyignore.yaml \
+            --exit-code 1 \
+            --format json \
+            --output laporan-trivy-storage.json "$MINIO_IMAGE" || kode=$?
+
+          # Guard "tidak ada data" (#542): tetap dijalankan walau Trivy sudah
+          # keluar non-zero, supaya laporan selalu memuat cakupan sebenarnya.
+          if ! python3 - <<'PY' | tee ringkasan-trivy-storage.txt
+          import json, sys
+          laporan = json.load(open("laporan-trivy-storage.json"))
+          target = [r for r in (laporan.get("Results") or []) if r.get("Type")]
+          for r in target:
+              print(f"- {r.get('Target')} [{r.get('Class')}/{r.get('Type')}]: {len(r.get('Vulnerabilities') or [])} temuan")
+          if not target:
+              print("::error::Trivy tidak memindai satu pun target — gate hijau tanpa data (#542)")
+              sys.exit(1)
+          print(f"cakupan: {len(target)} target dipindai")
+          PY
+          then
+            exit 1
+          fi
+
+          if [ "$kode" -ne 0 ]; then
+            echo "::error::Trivy gagal (exit $kode): temuan $TRIVY_SEVERITY atau error — lihat laporan-trivy-storage.json"
+            exit "$kode"
+          fi
+          echo "OK: gate lolos — cakupan ada, 0 temuan $TRIVY_SEVERITY"
+
+      - name: Tulis ringkasan pindai image object storage
+        if: always()
+        run: |
+          {
+            echo "## Pindai image object storage (Trivy)"
+            echo
+            echo "- Image: \`$MINIO_IMAGE\`"
+            echo "- SBOM: \`sbom-storage.cdx.json\` (artefak \`sbom-storage\`)"
+            echo "- Ambang gate: \`$TRIVY_SEVERITY\`, CVE tanpa perbaikan diabaikan"
+            echo
+            echo '\`\`\`'
+            cat ringkasan-trivy-storage.txt 2>/dev/null || echo "(ringkasan tidak dihasilkan)"
+            echo '\`\`\`'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unggah SBOM & laporan pindai object storage
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sbom-storage
+          path: |
+            sbom-storage.cdx.json
+            laporan-trivy-storage.json
+            ringkasan-trivy-storage.txt
           if-no-files-found: ignore
           retention-days: 30
