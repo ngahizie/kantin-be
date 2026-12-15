@@ -49,9 +49,6 @@ public class LocalStorage {
         this.environment = environment;
     }
 
-    /** Profil dev yang dibebaskan dari peringatan (pola PemeriksaTlsDatabase). */
-    private static final List<String> PROFIL_DEV = List.of("local", "test", "demo", "loadtest");
-
     @PostConstruct
     public void init() {
         this.rootDir = Path.of(uploadDir);
@@ -83,13 +80,11 @@ public class LocalStorage {
         if (environment == null) {
             return false;
         }
-        String[] aktif = environment.getActiveProfiles();
-        if (aktif.length == 0) {
-            return false; // tanpa profil = dev (pola PemeriksaTlsDatabase)
-        }
-        boolean dev = Arrays.stream(aktif)
-                .allMatch(p -> p != null && PROFIL_DEV.stream().anyMatch(d -> d.equalsIgnoreCase(p.trim())));
-        if (dev) {
+        // Daftar profil dev dibaca dari properti yang SAMA dengan
+        // PemeriksaKredensialStorage (#547): kalau operator mengubahnya, kedua
+        // penjaga tidak boleh berbeda pendapat soal profil mana yang dev.
+        List<String> dev = ProfilDev.daftar(environment.getProperty(ProfilDev.PROPERTI, ProfilDev.DEFAULT));
+        if (ProfilDev.apakah(environment.getActiveProfiles(), dev)) {
             return false;
         }
         boolean minioSiap = S3Storage.kredensialTerisi(environment.getProperty("minio.access-key"))

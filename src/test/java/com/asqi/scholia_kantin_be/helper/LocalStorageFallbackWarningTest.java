@@ -118,6 +118,21 @@ class LocalStorageFallbackWarningTest {
     }
 
     @Test
+    @DisplayName("daftar profil dev mengikuti kantin.storage.dikecualikan-profil, bukan daftar hardcode")
+    void daftarProfilDevMengikutiProperti(@TempDir Path dir) throws Exception {
+        // Review PR #555: LocalStorage dan PemeriksaKredensialStorage harus membaca
+        // sumber yang sama; kalau operator menambah profil ke daftar, keduanya ikut.
+        MockEnvironment e = env("staging");
+        e.setProperty("kantin.storage.dikecualikan-profil", "staging,local");
+
+        siapkan(dir, e);
+
+        assertThat(peringatan())
+                .as("staging dibebaskan lewat properti → tidak ada WARNING")
+                .isEmpty();
+    }
+
+    @Test
     @DisplayName("profil campuran local,staging → tetap diperingatkan (semua harus dev)")
     void profilCampuranMemperingatkan(@TempDir Path dir) throws Exception {
         siapkan(dir, env("local", "staging"));

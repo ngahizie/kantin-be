@@ -42,7 +42,8 @@ public class StorageService {
     private static final String FOLDER_DEFAULT = StorageFolder.DEFAULT;
 
     /** Folder foto menu & siswa punya batas lebih ketat daripada nota/berkas lain. */
-    private static final Set<String> FOLDER_FOTO_RASTER = Set.of("menu", "siswa");
+    private static final Set<String> FOLDER_FOTO_RASTER =
+            Set.of(StorageFolder.MENU, StorageFolder.SISWA);
 
     /** Batas ukuran foto menu (M-01) — FE sudah membatasi 2 MB, BE mengunci 5 MB. */
     private static final long UKURAN_MAKS_MENU_BYTES = 5L * 1024 * 1024;
