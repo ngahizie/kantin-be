@@ -2,7 +2,9 @@ package com.asqi.scholia_kantin_be.helper;
 
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -34,15 +36,69 @@ public class LocalStorage {
 
     private Path rootDir;
 
+    /**
+     * Dipakai untuk tahu profil aktif & apakah MinIO dikonfigurasi, supaya
+     * fallback di profil non-dev bisa memperingatkan bahwa berkas tidak
+     * persisten (issue #547). Opsional: tanpa Spring (unit test) nilainya null
+     * dan dianggap dev — tidak ada peringatan.
+     */
+    private Environment environment;
+
+    @Autowired(required = false)
+    public void setEnvironment(Environment environment) {
+        this.environment = environment;
+    }
+
+    /** Profil dev yang dibebaskan dari peringatan (pola PemeriksaTlsDatabase). */
+    private static final List<String> PROFIL_DEV = List.of("local", "test", "demo", "loadtest");
+
     @PostConstruct
     public void init() {
         this.rootDir = Path.of(uploadDir);
+        Path absolut = rootDir.toAbsolutePath().normalize();
         try {
             Files.createDirectories(rootDir);
-            log.info("LocalStorage root directory: {}", rootDir.toAbsolutePath());
+            if (fallbackTidakPersistenDiProfilNonDev()) {
+                // Bukan error: fallback memang sengaja ada untuk demo. Tetapi di
+                // profil non-dev, berkas yang ditulis ke sini HILANG saat container
+                // dibuat ulang, dan sebelumnya hanya tercatat sebagai INFO biasa.
+                log.warn("LocalStorage AKTIF sebagai fallback di profil {}: berkas ditulis ke {} "
+                                + "dan TIDAK PERSISTEN (hilang saat container dibuat ulang). "
+                                + "Konfigurasikan MinIO (MINIO_ACCESS_KEY/MINIO_SECRET_KEY) atau "
+                                + "mount volume untuk direktori itu (issue #547).",
+                        profilAktif(), absolut);
+            } else {
+                log.info("LocalStorage root directory: {}", absolut);
+            }
         } catch (IOException e) {
             throw new RuntimeException("Gagal membuat direktori storage lokal: " + uploadDir, e);
         }
+    }
+
+    /**
+     * {@code true} bila LocalStorage benar-benar menjadi fallback (MinIO tidak
+     * dikonfigurasi) di profil yang bukan dev.
+     */
+    private boolean fallbackTidakPersistenDiProfilNonDev() {
+        if (environment == null) {
+            return false;
+        }
+        String[] aktif = environment.getActiveProfiles();
+        if (aktif.length == 0) {
+            return false; // tanpa profil = dev (pola PemeriksaTlsDatabase)
+        }
+        boolean dev = Arrays.stream(aktif)
+                .allMatch(p -> p != null && PROFIL_DEV.stream().anyMatch(d -> d.equalsIgnoreCase(p.trim())));
+        if (dev) {
+            return false;
+        }
+        boolean minioSiap = S3Storage.kredensialTerisi(environment.getProperty("minio.access-key"))
+                && S3Storage.kredensialTerisi(environment.getProperty("minio.secret-key"));
+        return !minioSiap;
+    }
+
+    private String profilAktif() {
+        return environment == null ? "-" : Arrays.toString(environment.getActiveProfiles());
     }
 
     /** Validasi ekstensi file */

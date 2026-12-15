@@ -80,6 +80,17 @@ class MenuRequestFotoUrlTest {
     }
 
     @Test
+    @DisplayName("#547: folder siswa TIDAK sah sebagai fotoUrl menu (foto siswa = identitas, bukan foto barang)")
+    void folderSiswaDitolakUntukFotoMenu() {
+        // Folder `siswa` ada di allowlist unggah (StorageService) tetapi sengaja
+        // tidak ada di POLA_FOTO_MENU: foto siswa bukan foto menu.
+        assertThat(violations("sekolah-1/siswa/uuid-siswa.jpg"))
+                .as("fotoUrl menu dari folder siswa harus ditolak bentuk")
+                .anyMatch(v -> v.getPropertyPath().toString().equals("fotoUrl"));
+        assertThat(violations("sekolah-1/nota/bukti.pdf")).isEmpty();
+    }
+
+    @Test
     @DisplayName("null tetap boleh (foto opsional)")
     void nullBoleh() {
         assertThat(violations(null)).isEmpty();

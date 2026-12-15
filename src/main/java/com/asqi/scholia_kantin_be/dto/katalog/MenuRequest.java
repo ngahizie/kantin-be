@@ -1,6 +1,7 @@
 package com.asqi.scholia_kantin_be.dto.katalog;
 
 import com.asqi.scholia_kantin_be.enums.SatuanMenu;
+import com.asqi.scholia_kantin_be.helper.StorageFolder;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -39,8 +40,11 @@ public class MenuRequest {
      */
     @Size(max = 500, message = "URL foto maksimal 500 karakter")
     @Pattern(
+            // Folder yang sah untuk foto MENU diambil dari StorageFolder (#547):
+            // daftar yang sama dengan allowlist unggah, kecuali `siswa` — foto
+            // siswa adalah identitas, bukan foto barang yang tampil di kasir.
             regexp = "(?i)^$|^https?://[^\\s]+$|^/api/storage/[^\\s]*$"
-                    + "|^sekolah-\\d+/(?:menu|nota|kartu-tamu|lain)/[A-Za-z0-9._-]+$",
+                    + "|^sekolah-\\d+/(?:" + StorageFolder.POLA_FOTO_MENU + ")/[A-Za-z0-9._-]+$",
             message = "Format URL foto tidak valid atau menggunakan protokol yang tidak diizinkan")
     private String fotoUrl;
 

@@ -305,6 +305,17 @@ Di profil non-dev (semua profil di luar `local,test,demo,loadtest`),
 `minio.secret-key` kosong atau masih placeholder — tanpa itu aplikasi diam-diam
 memakai `LocalStorage` dan nota hilang saat container dibuat ulang (issue #541).
 
+**Fallback `LocalStorage` tidak persisten (issue #547).** Bila MinIO tidak
+dikonfigurasi, unggahan ditulis ke `minio.upload-dir` (default
+`./tmp/kantin-uploads`, env `MINIO_UPLOAD_DIR`). Di container direktori itu ada di
+dalam container dan **hilang saat container dibuat ulang**. Karena itu:
+
+- di profil non-dev, `LocalStorage` mencatat **WARNING** yang menyebut path
+  absolutnya dan bahwa berkas tidak persisten;
+- untuk deployment container, arahkan `MINIO_UPLOAD_DIR` ke volume yang di-mount
+  (mis. `MINIO_UPLOAD_DIR=/data/uploads` + volume di `/data/uploads`), atau
+  konfigurasikan MinIO supaya fallback tidak dipakai sama sekali.
+
 ---
 
 ## 6. Integrasi SKOOLIA (REST internal)
