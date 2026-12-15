@@ -36,7 +36,7 @@ Baca PRD lengkap sebelum menyentuh fitur apa pun. **PRD > opini pribadi.**
 | ORM | **Spring Data JPA + JDBC** | ledger pakai JDBC + locking |
 | Cache | **Redis** | ⚠️ **DILARANG** cache status blokir kartu |
 | Auth | **JWT RS256** (`jjwt` 0.12.6) | verifikasi public key admin-be & mobile-be |
-| Storage | **MinIO** | nota/stok |
+| Storage | **MinIO** (`chainguard/minio`, **digest dipatok** #542) | nota/stok · MinIO CE source-only sejak Okt 2025, image resmi dihapus dari Docker Hub |
 | Export | **Apache POI** (Excel) | semua laporan harus bisa ekspor |
 | Test | **JUnit + Testcontainers (PostgreSQL)** | wajib untuk ledger/race-condition |
 | Container | **Docker multi-stage** + Jenkins | ikuti pola `admin-be` |

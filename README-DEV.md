@@ -218,13 +218,38 @@ docker run -d --name kantin-minio \
   -v "$PWD/.secrets/minio_root_password:/run/secrets/minio_root_password:ro" \
   -e MINIO_ROOT_USER_FILE=/run/secrets/minio_root_user \
   -e MINIO_ROOT_PASSWORD_FILE=/run/secrets/minio_root_password \
-  minio/minio server /data --console-address ":9001"
+  chainguard/minio@sha256:f6ecf956e424c4c2e1fc441a1066a49bf6fc941712572799185bc9670a595990 \
+  server /data --console-address ":9001"
 ```
 
-> **Jangan tambahkan `user: root`.** Image MinIO resmi maupun
-> `cleanstart/minio` sudah berjalan non-root (uid `65532`); menimpanya menjadi
-> root hanya memperlebar dampak bila terjadi RCE. Bila volume lama bermasalah
-> permission, perbaiki sekali dengan
+> **Image dipatok digest (issue #542).** `image:` wajib `@sha256:...`, bukan tag:
+>
+> 1. MinIO Community Edition sejak Okt 2025 **source-only** dan repo-nya
+>    diarsipkan (Apr 2026); image resmi `minio/minio` sudah dihapus dari Docker
+>    Hub, jadi tag apa pun tidak bisa diandalkan.
+> 2. Image sebelumnya (`cleanstart/minio`) tidak punya metadata OS maupun
+>    buildinfo modul Go → Trivy melaporkan *"Not scanned"*, sehingga gate CI
+>    hijau **tanpa data**. `chainguard/minio` = build ulang dari sumber (versi +
+>    commit terbaca di `minio --version`) di atas Wolfi, jadi paket OS-nya
+>    benar-benar dipindai.
+>
+> Digest yang sama dipakai di `.github/workflows/ci.yml` (`MINIO_IMAGE`) dan
+> `_local-run/docker-compose.apps.yml`; `ComposeImageDigestTest` gagal bila
+> ketiganya berbeda. **Menaikkan versi:** `docker pull chainguard/minio:latest`
+> → `docker image inspect --format '{{index .RepoDigests 0}}' chainguard/minio:latest`
+> → perbarui `MINIO_IMAGE`, compose, dan blok ini → jalankan ulang
+> `docker compose up -d --force-recreate kantin-minio` → buktikan dengan
+> `docker inspect kantin-minio --format '{{.Image}}'`.
+>
+> Image ini hanya membawa coreutils + bash (tanpa `wget`/`curl`/`grep`), jadi
+> healthcheck compose memakai `bash /dev/tcp` + HTTP GET ke
+> `/minio/health/live`. Bila menulis healthcheck sendiri: `$var` di dalam
+> perintah harus di-escape `$$var`, kalau tidak Compose menggantinya jadi
+> string kosong.
+
+> **Jangan tambahkan `user: root`.** `chainguard/minio` sudah berjalan non-root
+> (uid `65532`); menimpanya menjadi root hanya memperlebar dampak bila terjadi
+> RCE. Bila volume lama bermasalah permission, perbaiki sekali dengan
 > `docker run --rm -v <volume>:/data alpine chown -R 65532:65532 /data`.
 > `ComposePortLoopbackTest` dan `scripts/cek-port-loopback.sh` menegakkan dua
 > aturan ini untuk service MinIO.
