@@ -151,6 +151,56 @@ class RateLimitFilterTest {
     }
 
     @Test
+    @DisplayName("#544: POST /api/storage/upload memakai batas sensitif, GET /api/storage/file tetap umum")
+    void uploadSensitifBacaUmum() throws Exception {
+        when(limiter.periksa(eq("sensitif"), anyString(), eq(60)))
+                .thenReturn(new RateLimiterRedis.Hasil(true, 1, 60));
+        when(limiter.periksa(eq("umum"), anyString(), eq(600)))
+                .thenReturn(new RateLimiterRedis.Hasil(true, 1, 600));
+
+        MockHttpServletResponse unggah = new MockHttpServletResponse();
+        filter.doFilter(req("POST", "/api/storage/upload"), unggah, mock(FilterChain.class));
+
+        MockHttpServletResponse baca = new MockHttpServletResponse();
+        filter.doFilter(req("GET", "/api/storage/file"), baca, mock(FilterChain.class));
+
+        verify(limiter).periksa(eq("sensitif"), anyString(), eq(60));
+        verify(limiter).periksa(eq("umum"), anyString(), eq(600));
+        // AC #544: header pada respons upload menunjukkan angka kategori baru.
+        assertThat(unggah.getHeader("X-RateLimit-Limit")).isEqualTo("60");
+        assertThat(baca.getHeader("X-RateLimit-Limit")).isEqualTo("600");
+    }
+
+    @Test
+    @DisplayName("#544: unggah ke-61 dalam satu jendela → 429 + Retry-After (batas 60/menit)")
+    void uploadKe61Ditolak() throws Exception {
+        // Limiter ditiru stateful: 60 permintaan pertama lolos, permintaan ke-61
+        // ditolak. Yang diuji adalah keputusan & header filter, bukan Redis.
+        java.util.concurrent.atomic.AtomicInteger ke = new java.util.concurrent.atomic.AtomicInteger();
+        when(limiter.periksa(eq("sensitif"), anyString(), eq(60))).thenAnswer(inv -> {
+            int n = ke.incrementAndGet();
+            return new RateLimiterRedis.Hasil(n <= 60, n, 60);
+        });
+
+        int lolos = 0;
+        MockHttpServletResponse terakhir = null;
+        for (int i = 1; i <= 61; i++) {
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req("POST", "/api/storage/upload"), res, mock(FilterChain.class));
+            if (res.getStatus() == 200) {
+                lolos++;
+            }
+            terakhir = res;
+        }
+
+        assertThat(lolos).as("60 permintaan pertama masih di dalam kuota").isEqualTo(60);
+        assertThat(terakhir.getStatus()).as("permintaan ke-61 ditolak").isEqualTo(429);
+        assertThat(terakhir.getHeader("Retry-After")).isEqualTo("60");
+        assertThat(terakhir.getHeader("X-RateLimit-Limit")).isEqualTo("60");
+        assertThat(terakhir.getHeader("X-RateLimit-Remaining")).isEqualTo("0");
+    }
+
+    @Test
     @DisplayName("melebihi batas → 429 + Retry-After, chain dihentikan")
     void ditolak429() throws Exception {
         when(limiter.periksa(anyString(), anyString(), anyInt()))
