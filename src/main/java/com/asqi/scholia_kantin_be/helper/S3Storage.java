@@ -7,6 +7,7 @@ import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
+import io.minio.errors.ErrorResponseException;
 import io.minio.errors.MinioException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -96,6 +97,15 @@ public class S3Storage {
     @Value("${minio.bucket-name}")
     private String bucketName;
 
+    /**
+     * Buat bucket otomatis bila belum ada. Default {@code false} (#540): kredensial
+     * aplikasi yang least-privilege tidak punya hak {@code s3:CreateBucket}/
+     * {@code s3:ListBucket}, jadi bucket wajib dibuat lewat provisioning
+     * (console/`mc mb`). Aktifkan hanya di lokal.
+     */
+    @Value("${minio.buat-bucket-otomatis:false}")
+    private boolean buatBucketOtomatis;
+
     public S3Storage(@Value("${minio.url}") String url,
                      @Value("${minio.access-key}") String accessKey,
                      @Value("${minio.secret-key}") String secretKey,
@@ -165,11 +175,12 @@ public class S3Storage {
     }
 
     /**
-     * Pastikan bucket tujuan ada, buat bila belum.
+     * Pastikan bucket tujuan ada, buat bila belum — <b>hanya bila</b>
+     * {@code minio.buat-bucket-otomatis=true} (#540).
      *
-     * <p>Sebelumnya bucket harus dibuat manual lewat console MinIO
-     * ({@code README-DEV.md} §5); kalau terlewat, unggah gagal dengan pesan
-     * "Gagal mengunggah berkas ke penyimpanan" yang membingungkan. Pemeriksaan
+     * <p>Default {@code false}: aplikasi memakai kredensial least-privilege yang
+     * tidak boleh punya hak {@code s3:CreateBucket}/{@code s3:ListBucket}; bucket
+     * dibuat lewat provisioning (README-DEV.md §5). Pemeriksaan/pembuatan
      * dilakukan sekali per instance lalu di-cache pada {@link #bucketSiap}.
      *
      * @param klien klien MinIO aktif
@@ -178,7 +189,7 @@ public class S3Storage {
      *                   dilaporkan ke pemanggil, bukan ditelan
      */
     void pastikanBucket(MinioClient klien) throws Exception {
-        if (bucketSiap) {
+        if (!buatBucketOtomatis || bucketSiap) {
             return;
         }
         synchronized (this) {
@@ -262,6 +273,13 @@ public class S3Storage {
                             .build()
             );
             return objectName;
+        } catch (ErrorResponseException e) {
+            if (e.errorResponse() != null && "NoSuchBucket".equals(e.errorResponse().code())) {
+                throw new Exception("Bucket '" + bucketName + "' belum ada di object storage. "
+                        + "Buat bucket lewat provisioning (README-DEV.md §5) atau aktifkan "
+                        + "minio.buat-bucket-otomatis=true di profil lokal.", e);
+            }
+            throw new Exception("Error while uploading file to MinIO", e);
         } catch (MinioException e) {
             throw new Exception("Error while uploading file to MinIO", e);
         }
