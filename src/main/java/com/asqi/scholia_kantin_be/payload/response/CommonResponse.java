@@ -6,7 +6,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.*;
 import org.springframework.validation.Errors;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
@@ -322,10 +321,36 @@ public class CommonResponse {
         return ResponseEntity.ok(data);
     }
 
-    public static ResponseEntity<InputStreamResource> fileResponse(InputStreamResource inputStreamResource, MediaType mediaType) throws IOException {
-        String filename = inputStreamResource.getFilename();
+    /**
+     * Respons berkas inline dengan header keamanan (#543 / SEC-O06).
+     *
+     * <p>Selalu mengirim {@code X-Content-Type-Options: nosniff} agar berkas
+     * polyglot tidak di-sniff sebagai HTML oleh browser/WebView lama, CSP
+     * {@code default-src 'none'; sandbox}, dan {@code Cache-Control: no-store}.
+     * {@code Content-Disposition} tidak pernah berisi literal {@code "null"} dan
+     * nama berkas disaring dari kutip/backslash/CR/LF agar header tidak bisa
+     * dipecah atau dipalsukan lewat parameter path.
+     *
+     * @param inputStreamResource aliran berkas dari storage
+     * @param mediaType            tipe konten tepercaya yang ditentukan server
+     * @param namaBerkas           nama tampilan opsional; fallback ke nama stream
+     *                             atau {@code "berkas"}
+     * @return respons 200 dengan header keamanan
+     */
+    public static ResponseEntity<InputStreamResource> fileResponse(
+            InputStreamResource inputStreamResource, MediaType mediaType, String namaBerkas) {
+        String nama = namaBerkas != null && !namaBerkas.isBlank()
+                ? namaBerkas
+                : inputStreamResource.getFilename();
+        if (nama == null || nama.isBlank() || "null".equals(nama)) {
+            nama = "berkas";
+        }
+        nama = nama.replaceAll("[\"\\\\\\r\\n]", "_");
         HttpHeaders headers = new HttpHeaders();
-        headers.add(HttpHeaders.CONTENT_DISPOSITION, "inline;filename=\"" + filename + "\"");
+        headers.set(HttpHeaders.CONTENT_DISPOSITION, "inline;filename=\"" + nama + "\"");
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+        headers.setCacheControl(CacheControl.noStore());
         return ResponseEntity.ok()
                 .headers(headers)
                 .contentType(mediaType)
