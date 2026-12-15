@@ -229,9 +229,37 @@ docker run -d --name kantin-minio \
 > `ComposePortLoopbackTest` dan `scripts/cek-port-loopback.sh` menegakkan dua
 > aturan ini untuk service MinIO.
 
-Buat bucket `kantin` lewat console `http://localhost:9001`, lalu isi
-`minio.access-key` / `minio.secret-key` di config lokal dengan nilai yang sama
-(untuk aplikasi, bukan untuk container MinIO).
+**Provisioning bucket + user aplikasi (issue #540).** Aplikasi **tidak** lagi
+membuat bucket otomatis (`minio.buat-bucket-otomatis` default `false`) agar
+kredensial aplikasi bisa least-privilege. Buat bucket dan user aplikasi sekali
+dengan kredensial admin MinIO (console `http://localhost:9001` atau `mc`):
+
+```bash
+# Nilai root dibaca dari berkas secret, jangan ditulis di sini.
+mc alias set lokal http://127.0.0.1:9000 "$(cat .secrets/minio_root_user)" "$(cat .secrets/minio_root_password)"
+mc mb --ignore-existing lokal/kantin
+
+cat > /tmp/kantin-app.json <<'JSON'
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": ["arn:aws:s3:::kantin/sekolah-*"] }
+  ]
+}
+JSON
+mc admin policy create lokal kantin-app /tmp/kantin-app.json
+mc admin user add lokal "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY"
+mc admin policy attach lokal kantin-app --user "$MINIO_ACCESS_KEY"
+```
+
+Isi `MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY` aplikasi dengan user di atas (bukan
+root MinIO; `.secrets/minio_root_*` hanya untuk container). Policy sengaja hanya
+`GetObject`/`PutObject` pada objek `sekolah-*` — tanpa hak bucket (`CreateBucket`,
+`ListAllMyBuckets`), sehingga aplikasi tidak bisa membuat/menghapus bucket. Untuk
+lokal tanpa user terpisah, `MINIO_AUTO_CREATE_BUCKET=true` boleh dipakai sebagai
+jalan pintas (membuat bucket `kantin` saat unggah pertama).
 
 **Rotasi password.** Jalankan ulang `bash scripts/siapkan-secret-minio.sh`
 setelah mengganti `MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY`, lalu buat ulang
@@ -247,10 +275,10 @@ docker inspect kantin-minio --format '{{json .Config.Env}}'
 # ["MINIO_ROOT_USER_FILE=/run/secrets/minio_root_user","MINIO_ROOT_PASSWORD_FILE=...", ...]
 ```
 
-Di profil `staging`/`produksi`, `PemeriksaKredensialStorage` menolak start bila
-`minio.access-key`/`minio.secret-key` kosong atau masih placeholder — tanpa itu
-aplikasi diam-diam memakai `LocalStorage` dan nota hilang saat container dibuat
-ulang (issue #541).
+Di profil non-dev (semua profil di luar `local,test,demo,loadtest`),
+`PemeriksaKredensialStorage` menolak start bila `minio.access-key`/
+`minio.secret-key` kosong atau masih placeholder — tanpa itu aplikasi diam-diam
+memakai `LocalStorage` dan nota hilang saat container dibuat ulang (issue #541).
 
 ---
 
