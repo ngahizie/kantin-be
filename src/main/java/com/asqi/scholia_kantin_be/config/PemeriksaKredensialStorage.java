@@ -1,5 +1,6 @@
 package com.asqi.scholia_kantin_be.config;
 
+import com.asqi.scholia_kantin_be.helper.ProfilDev;
 import com.asqi.scholia_kantin_be.helper.S3Storage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,7 +49,7 @@ import java.util.Locale;
 public class PemeriksaKredensialStorage {
 
     /** Default daftar pengecualian dev bila properti tidak diset. */
-    static final String DIKECUALIKAN_DEFAULT = "local,test,demo,loadtest";
+    static final String DIKECUALIKAN_DEFAULT = ProfilDev.DEFAULT;
 
     /**
      * Kredensial default bawaan image MinIO.
@@ -77,10 +78,7 @@ public class PemeriksaKredensialStorage {
             @Value("${kantin.storage.dikecualikan-profil:" + DIKECUALIKAN_DEFAULT + "}")
             String dikecualikanProfil) {
         this.environment = environment;
-        this.dikecualikanProfil = Arrays.stream(dikecualikanProfil.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .toList();
+        this.dikecualikanProfil = ProfilDev.daftar(dikecualikanProfil);
     }
 
     /** Konstruktor unit test: daftar pengecualian diberikan langsung, tanpa Spring. */
@@ -142,14 +140,6 @@ public class PemeriksaKredensialStorage {
      * dikenal ({@code server}) menghasilkan {@code false} — fail-closed.
      */
     static boolean profilDev(String[] profilAktif, List<String> dikecualikan) {
-        if (profilAktif == null || profilAktif.length == 0) {
-            return true; // unit/IT tanpa profil: pola PemeriksaTlsDatabase.profilDev()
-        }
-        if (dikecualikan == null || dikecualikan.isEmpty()) {
-            return false;
-        }
-        return Arrays.stream(profilAktif)
-                .allMatch(p -> p != null && dikecualikan.stream()
-                        .anyMatch(d -> d.equalsIgnoreCase(p.trim())));
+        return ProfilDev.apakah(profilAktif, dikecualikan);
     }
 }

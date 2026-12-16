@@ -4,6 +4,7 @@ import com.asqi.scholia_kantin_be.component.exception.InvalidOperationException;
 import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import com.asqi.scholia_kantin_be.dto.storage.UploadResponse;
 import com.asqi.scholia_kantin_be.helper.S3Storage;
+import com.asqi.scholia_kantin_be.helper.StorageFolder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,14 +32,18 @@ public class StorageService {
     /**
      * Folder yang boleh dipakai klien. Sengaja berupa allowlist agar klien tak
      * bisa membuat struktur folder sembarang di dalam namespace tenant.
+     *
+     * <p>Daftar + alasannya ada di {@link StorageFolder} (issue #547): di sana
+     * juga dinyatakan kenapa {@code siswa} tidak boleh menjadi {@code fotoUrl}
+     * menu, supaya daftar ini dan regex DTO tidak lagi berbeda tanpa penjelasan.
      */
-    private static final Set<String> FOLDER_DIIZINKAN = Set.of(
-            "menu", "siswa", "nota", "kartu-tamu", "lain");
+    private static final Set<String> FOLDER_DIIZINKAN = Set.copyOf(StorageFolder.DIIZINKAN);
 
-    private static final String FOLDER_DEFAULT = "lain";
+    private static final String FOLDER_DEFAULT = StorageFolder.DEFAULT;
 
     /** Folder foto menu & siswa punya batas lebih ketat daripada nota/berkas lain. */
-    private static final Set<String> FOLDER_FOTO_RASTER = Set.of("menu", "siswa");
+    private static final Set<String> FOLDER_FOTO_RASTER =
+            Set.of(StorageFolder.MENU, StorageFolder.SISWA);
 
     /** Batas ukuran foto menu (M-01) — FE sudah membatasi 2 MB, BE mengunci 5 MB. */
     private static final long UKURAN_MAKS_MENU_BYTES = 5L * 1024 * 1024;
