@@ -55,6 +55,10 @@ public class StorageController {
     /**
      * Tampilkan berkas milik tenant pemanggil (opsional; berguna bila URL publik
      * belum dikonfigurasi). Path di luar prefix tenant ⇒ 404.
+     *
+     * <p>Nama berkas untuk {@code Content-Disposition} diambil dari segmen
+     * terakhir {@code path} — {@link InputStreamResource} tidak membawa nama
+     * sehingga sebelumnya header selalu berisi {@code filename="null"} (#543).
      */
     @PerluPeran({AktorKantin.PETUGAS_KANTIN, AktorKantin.PENGELOLA_KANTIN,
             AktorKantin.TU_SEKOLAH, AktorKantin.ADMIN_SEKOLAH})
@@ -62,7 +66,22 @@ public class StorageController {
     public ResponseEntity<InputStreamResource> lihat(@RequestParam("path") String path) throws Exception {
         InputStreamResource resource = new InputStreamResource(
                 storage.buka(TenantContext.sekolahIdWajib(), path));
-        return CommonResponse.fileResponse(resource, mediaType(path));
+        return CommonResponse.fileResponse(resource, mediaType(path), namaBerkas(path));
+    }
+
+    /**
+     * Ambil nama berkas dari segmen terakhir path objek.
+     *
+     * @param path path objek ({@code sekolah-<id>/<folder>/<berkas>})
+     * @return nama berkas, atau {@code null} bila path tidak memuat segmen
+     */
+    private String namaBerkas(String path) {
+        if (path == null) {
+            return null;
+        }
+        int slash = path.lastIndexOf('/');
+        String nama = slash >= 0 ? path.substring(slash + 1) : path;
+        return nama.isBlank() ? null : nama;
     }
 
     private MediaType mediaType(String path) {
