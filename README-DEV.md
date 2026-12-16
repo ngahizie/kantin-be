@@ -286,6 +286,14 @@ root MinIO; `.secrets/minio_root_*` hanya untuk container). Policy sengaja hanya
 lokal tanpa user terpisah, `MINIO_AUTO_CREATE_BUCKET=true` boleh dipakai sebagai
 jalan pintas (membuat bucket `kantin` saat unggah pertama).
 
+**`MINIO_URL_FINAL` — biarkan kosong (issue #545).** Bila diisi, `StorageService`
+mengembalikan URL absolut dan FE memakainya langsung, sehingga gambar diambil dari
+MinIO dan **melewati** `/api/storage/file` — satu-satunya penegak isolasi tenant.
+URL itu hanya berfungsi bila bucket public-read: seluruh objek (termasuk `nota` dan
+foto siswa) bisa dibaca siapa pun yang tahu path-nya, tanpa kedaluwarsa. Biarkan
+kosong (default `.env.example`) agar gambar tetap dirender lewat
+`/api/storage/file?path=…`.
+
 **Rotasi password.** Jalankan ulang `bash scripts/siapkan-secret-minio.sh`
 setelah mengganti `MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY`, lalu buat ulang
 container-nya: `docker compose up -d --force-recreate kantin-minio` (atau
