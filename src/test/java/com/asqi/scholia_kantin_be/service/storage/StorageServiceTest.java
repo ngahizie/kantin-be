@@ -11,11 +11,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -240,6 +243,7 @@ class StorageServiceTest {
         service.hapusFotoLama(7L, "https://images.unsplash.com/foto.jpg");
         service.hapusFotoLama(7L, "sekolah-9/menu/lain.png");
         service.hapusFotoLama(7L, "/api/storage/file?xpath=sekolah-7%2Fmenu%2Fd.png");
+        service.hapusFotoLama(7L, "sekolah-7/nota/nota-keuangan.pdf");
         service.hapusFotoLama(7L, null);
         service.hapusFotoLama(7L, "  ");
 
@@ -247,6 +251,39 @@ class StorageServiceTest {
         verify(storage).deleteFile("sekolah-7/menu/b.png");
         verify(storage).deleteFile("sekolah-7/menu/c.png");
         verify(storage, times(3)).deleteFile(any());
+        verify(storage, never()).deleteFile("sekolah-7/nota/nota-keuangan.pdf");
+    }
+
+    @Test
+    @DisplayName("hapus foto lama baru berjalan setelah commit transaksi (#546)")
+    void hapusFotoLamaDijadwalkanSetelahCommit() throws Exception {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.hapusFotoLama(7L, "sekolah-7/siswa/a.png");
+
+            verify(storage, never()).deleteFile(any());
+            List<TransactionSynchronization> tertunda =
+                    TransactionSynchronizationManager.getSynchronizations();
+            assertThat(tertunda).hasSize(1);
+
+            tertunda.forEach(TransactionSynchronization::afterCommit);
+            verify(storage).deleteFile("sekolah-7/siswa/a.png");
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    @DisplayName("transaksi rollback tidak menghapus foto lama (#546)")
+    void hapusFotoLamaTidakJalanSaatRollback() throws Exception {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.hapusFotoLama(7L, "sekolah-7/menu/a.png");
+            // Simulasi rollback: afterCommit tidak dipanggil sebelum transaksi selesai.
+            verify(storage, never()).deleteFile(any());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test

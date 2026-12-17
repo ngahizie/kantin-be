@@ -10,6 +10,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
@@ -154,9 +156,13 @@ public class StorageService {
      * Hapus objek lama berdasarkan nilai {@code fotoUrl} yang tersimpan
      * (issue #546). Dipanggil setelah update menu/siswa berhasil.
      *
-     * <p>Nilai yang menunjuk URL eksternal atau path tenant lain dilewati
-     * tanpa error. Kegagalan menghapus hanya dicatat sebagai WARNING agar
-     * pembaruan data tetap berhasil ketika storage bermasalah (best-effort).
+     * <p>Nilai yang menunjuk URL eksternal, path tenant lain, atau folder di
+     * luar {@code menu}/{@code siswa} dilewati tanpa error — khususnya folder
+     * {@code nota} (dokumen keuangan) tidak boleh terhapus lewat penggantian
+     * foto. Bila ada transaksi aktif, penghapusan dijadwalkan {@code afterCommit}
+     * agar commit yang gagal tidak menghilangkan objek yang masih dirujuk DB.
+     * Kegagalan menghapus hanya dicatat sebagai WARNING agar pembaruan data
+     * tetap berhasil ketika storage bermasalah (best-effort).
      *
      * @param sekolahId tenant pemilik data
      * @param fotoUrl   nilai foto lama; {@code null}/kosong berarti tidak ada
@@ -188,6 +194,32 @@ public class StorageService {
         if (!path.startsWith(prefix)) {
             return; // URL eksternal atau path tenant lain — bukan objek untuk dihapus
         }
+        String sisa = path.substring(prefix.length());
+        boolean folderFoto = sisa.startsWith(StorageFolder.MENU + "/")
+                || sisa.startsWith(StorageFolder.SISWA + "/");
+        if (!folderFoto) {
+            return; // nota/berkas lain bukan objek retensi foto
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    hapusFotoLamaAman(sekolahId, path);
+                }
+            });
+        } else {
+            hapusFotoLamaAman(sekolahId, path);
+        }
+    }
+
+    /**
+     * Jalankan penghapusan foto lama dan telan kegagalan storage sebagai
+     * WARNING agar update data tetap berhasil (best-effort).
+     *
+     * @param sekolahId tenant pemilik objek
+     * @param path      path objek yang sudah tervalidasi
+     */
+    private void hapusFotoLamaAman(Long sekolahId, String path) {
         try {
             hapus(sekolahId, path);
         } catch (RuntimeException e) {

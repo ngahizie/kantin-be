@@ -299,13 +299,22 @@ tanpa penghapusan objek lama kuota bucket tumbuh monoton. Sejak #546:
   dengan kredensial admin MinIO:
 
 ```bash
-mc ilm add lokal/kantin --expiry-days 365 --prefix "sekolah-/"
+mc ilm add lokal/kantin --expiry-days 365 --prefix "sekolah-"
 ```
 
-  Sesuaikan `--expiry-days` dengan kebijakan retensi sekolah; bila nota keuangan
-  (folder `nota`) wajib lebih lama, pasang aturan terpisah tanpa prefix tersebut.
-  Rule ini hanya berlaku di MinIO lokal yang diprovisioning; di luar repo, pastikan
-  bucket produksi memiliki lifecycle rule setara dan buktikan lewat `mc ilm ls lokal/kantin`.
+  `--prefix` adalah **prefix literal, bukan glob**: `sekolah-` cocok dengan kunci
+  `sekolah-<id>/...` semua tenant, sedangkan `sekolah-/` tidak akan mengenai satu
+  objek pun (rule tampak terpasang tetapi tidak meng-expire apa pun). Rule ini
+  mengenai **semua** objek berawalan `sekolah-`, termasuk folder `nota`, dan tidak
+  tahu apakah objek masih dirujuk DB — foto yang tidak pernah diganti dan lebih tua
+  dari `--expiry-days` juga ikut terhapus. Sesuaikan batas dengan kebijakan retensi
+  sekolah. Menambah aturan kedua tanpa prefix tidak memperpanjang retensi `nota`
+  karena objeknya tetap cocok dengan aturan `sekolah-`; bila `nota` wajib lebih
+  lama, pisahkan dengan filter yang tidak tumpang tindih (mis. filter tag atau
+  bucket/prefix terpisah) dan verifikasi daftar aturan lewat `mc ilm ls lokal/kantin`.
+  Rule ini hanya berlaku di MinIO lokal yang diprovisioning — di luar repo, pastikan
+  bucket produksi memiliki lifecycle rule setara dan buktikan lewat
+  `mc ilm ls lokal/kantin`.
 
 **`MINIO_URL_FINAL` — biarkan kosong (issue #545).** Bila diisi, `StorageService`
 mengembalikan URL absolut dan FE memakainya langsung, sehingga gambar diambil dari

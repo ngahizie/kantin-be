@@ -61,9 +61,14 @@ openssl rand -base64 48    # ≥ 32 byte entropi, cukup untuk HMAC-SHA256
       benar-benar terhapus saat `fotoUrl` menu/siswa diganti atau dikosongkan.
       Prosedur: `README-DEV.md` §5.
 - [ ] Lifecycle rule bucket `kantin` terpasang dan terbukti dengan
-      `mc ilm ls lokal/kantin` (contoh aturan: `--expiry-days 365 --prefix "sekolah-/"`;
-      sesuaikan dengan kebijakan retensi sekolah, terutama untuk folder `nota`).
-      Ini jaring pengaman untuk objek yatim; penghapusan saat update berjalan di kode.
+      `mc ilm ls lokal/kantin` (contoh aturan: `--expiry-days 365 --prefix "sekolah-"`;
+      prefix literal, bukan glob — `sekolah-/` tidak mengenai objek apa pun).
+      Rule ini mengenai semua objek `sekolah-<id>/...` termasuk `nota` dan objek
+      yang masih dirujuk DB; aturan kedua tanpa prefix tidak memperpanjang retensi
+      `nota` karena objeknya tetap cocok dengan `sekolah-`. Bila `nota` wajib lebih
+      lama, pisahkan dengan filter yang tidak tumpang tindih (mis. tag/filter atau
+      bucket terpisah). Ini jaring pengaman objek yatim; penghapusan saat update
+      berjalan di kode.
 
 ### B.1 Pemilik & jadwal rotasi ✅
 
