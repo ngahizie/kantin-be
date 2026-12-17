@@ -50,6 +50,18 @@ public class InternalSignatureFilter extends OncePerRequestFilter {
     private final InternalApiProperties properties;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
+    /**
+     * Peringatkan sekali saat start bila allowlist IP kosong (audit SEC-I05):
+     * tanpa allowlist, HMAC menjadi satu-satunya kontrol endpoint internal.
+     */
+    @jakarta.annotation.PostConstruct
+    void peringatkanAllowlistKosong() {
+        if (properties.isEnabled() && IpAllowlist.dari(properties.getAllowedIps()).kosong()) {
+            log.warn("Allowlist IP endpoint internal kosong (KANTIN_INTERNAL_ALLOWED_IPS) — semua IP "
+                    + "diizinkan; HMAC menjadi satu-satunya kontrol. Isi allowlist di produksi.");
+        }
+    }
+
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();

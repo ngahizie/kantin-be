@@ -193,4 +193,38 @@ class InternalSignatureFilterTest {
         assertThat(filter().shouldNotFilter(
                 new MockHttpServletRequest("GET", "/api/internal/x"))).isFalse();
     }
+
+    @Test
+    @DisplayName("Default toleransi 60 dtk: timestamp 61 dtk lalu ditolak 401 (SEC-I04)")
+    void defaultToleransi60Detik() throws Exception {
+        InternalApiProperties bawaan = new InternalApiProperties();
+        bawaan.setSecret(RAHASIA);
+        assertThat(bawaan.getToleranceSeconds()).isEqualTo(60);
+
+        long ts = Instant.now().getEpochSecond() - 61;
+        String ttd = TandaTanganHmac.hitung(RAHASIA, String.valueOf(ts), BADAN);
+        MockHttpServletRequest r = new MockHttpServletRequest(
+                "GET", "/api/internal/kartu-tamu/cek-uid");
+        r.setRemoteAddr("203.0.113.7");
+        r.addHeader("X-Internal-Timestamp", String.valueOf(ts));
+        r.addHeader("X-Internal-Signature", ttd);
+
+        FilterChain chain = mock(FilterChain.class);
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        new InternalSignatureFilter(bawaan).doFilter(r, resp, chain);
+
+        assertThat(resp.getStatus()).isEqualTo(401);
+        verify(chain, times(0)).doFilter(any(), any());
+    }
+
+    @Test
+    @DisplayName("Allowlist IP kosong ⇒ semua IP diizinkan (HMAC tetap kontrol utama)")
+    void allowlistKosongMengizinkan() throws Exception {
+        FilterChain chain = mock(FilterChain.class);
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        filter().doFilter(requestSah(), resp, chain);
+
+        verify(chain, times(1)).doFilter(any(), any());
+        assertThat(resp.getStatus()).isEqualTo(200);
+    }
 }

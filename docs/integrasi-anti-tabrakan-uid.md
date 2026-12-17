@@ -43,7 +43,7 @@ Header:
 ```
 
 - **Rahasia:** `KANTIN_INTERNAL_SECRET` (rahasia khusus endpoint internal, terpisah dari rahasia layanan lain).
-- **Anti-replay:** timestamp di luar `±kantin.internal.tolerance-seconds` (default 300s) → **401**.
+- **Anti-replay:** timestamp di luar `±kantin.internal.tolerance-seconds` (default 60 detik, dipersempit dari 300) → **401**. Endpoint internal wajib idempoten (topup-online memakai `refId`) karena nonce/`jti` belum dilacak.
 - **Gagal-tertutup:** rahasia kosong / endpoint dinonaktifkan → **503**.
 - **Allowlist IP** opsional (`kantin.internal.allowed-ips`).
 
