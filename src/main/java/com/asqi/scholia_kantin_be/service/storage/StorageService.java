@@ -3,12 +3,15 @@ package com.asqi.scholia_kantin_be.service.storage;
 import com.asqi.scholia_kantin_be.component.exception.InvalidOperationException;
 import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import com.asqi.scholia_kantin_be.dto.storage.UploadResponse;
+import com.asqi.scholia_kantin_be.helper.PathFotoStorage;
 import com.asqi.scholia_kantin_be.helper.S3Storage;
 import com.asqi.scholia_kantin_be.helper.StorageFolder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
@@ -121,6 +124,107 @@ public class StorageService {
                     sekolahId, bersih, e);
             throw new InvalidOperationException(
                     "Gagal membaca berkas dari penyimpanan. Periksa konfigurasi MinIO atau coba lagi.");
+        }
+    }
+
+    /**
+     * Hapus satu berkas milik tenant pemanggil (issue #546).
+     *
+     * <p>Penghapusan bersifat permanen. Path di luar prefix tenant ditolak
+     * sebagai 404 (bukan 403) agar keberadaan berkas sekolah lain tidak bocor.
+     *
+     * @param sekolahId tenant dari JWT
+     * @param path      path objek ({@code sekolah-<id>/<folder>/<berkas>})
+     * @throws NotFoundEntity          bila path bukan milik tenant
+     * @throws InvalidOperationException bila path tidak valid atau storage gagal
+     */
+    public void hapus(Long sekolahId, String path) {
+        String bersih = pathWajibMilikTenant(sekolahId, path);
+        try {
+            storage.deleteFile(bersih);
+        } catch (IllegalArgumentException e) {
+            throw new InvalidOperationException(e.getMessage());
+        } catch (Exception e) {
+            log.error("Gagal menghapus berkas dari object storage (sekolah={}, path={})",
+                    sekolahId, bersih, e);
+            throw new InvalidOperationException(
+                    "Gagal menghapus berkas dari penyimpanan. Periksa konfigurasi MinIO atau coba lagi.");
+        }
+    }
+
+    /**
+     * Hapus objek lama berdasarkan nilai {@code fotoUrl} yang tersimpan
+     * (issue #546). Dipanggil setelah update menu/siswa berhasil.
+     *
+     * <p>Nilai yang menunjuk URL eksternal, path tenant lain, atau folder di
+     * luar {@code menu}/{@code siswa} dilewati tanpa error — khususnya folder
+     * {@code nota} (dokumen keuangan) tidak boleh terhapus lewat penggantian
+     * foto. Bila ada transaksi aktif, penghapusan dijadwalkan {@code afterCommit}
+     * agar commit yang gagal tidak menghilangkan objek yang masih dirujuk DB.
+     * Kegagalan menghapus hanya dicatat sebagai WARNING agar pembaruan data
+     * tetap berhasil ketika storage bermasalah (best-effort).
+     *
+     * @param sekolahId tenant pemilik data
+     * @param fotoUrl   nilai foto lama; {@code null}/kosong berarti tidak ada
+     */
+    public void hapusFotoLama(Long sekolahId, String fotoUrl) {
+        if (fotoUrl == null || fotoUrl.isBlank()) {
+            return;
+        }
+        String url = fotoUrl.trim();
+        String urlRendah = url.toLowerCase(Locale.ROOT);
+        String path;
+        try {
+            if (urlRendah.startsWith("sekolah-")) {
+                path = url;
+            } else if (urlRendah.startsWith("/api/storage/")) {
+                path = PathFotoStorage.ambilPathDariUrlStorage(url);
+            } else {
+                path = PathFotoStorage.pathRelatifTerhadapBasis(url, urlFinal);
+            }
+        } catch (IllegalArgumentException e) {
+            log.warn("Foto lama tidak dapat ditafsirkan sebagai path storage (sekolah={}): {}",
+                    sekolahId, e.getMessage());
+            return;
+        }
+        if (path == null || path.isBlank() || path.contains("..") || path.contains("\\")) {
+            return;
+        }
+        String prefix = "sekolah-" + sekolahId + "/";
+        if (!path.startsWith(prefix)) {
+            return; // URL eksternal atau path tenant lain — bukan objek untuk dihapus
+        }
+        String sisa = path.substring(prefix.length());
+        boolean folderFoto = sisa.startsWith(StorageFolder.MENU + "/")
+                || sisa.startsWith(StorageFolder.SISWA + "/");
+        if (!folderFoto) {
+            return; // nota/berkas lain bukan objek retensi foto
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    hapusFotoLamaAman(sekolahId, path);
+                }
+            });
+        } else {
+            hapusFotoLamaAman(sekolahId, path);
+        }
+    }
+
+    /**
+     * Jalankan penghapusan foto lama dan telan kegagalan storage sebagai
+     * WARNING agar update data tetap berhasil (best-effort).
+     *
+     * @param sekolahId tenant pemilik objek
+     * @param path      path objek yang sudah tervalidasi
+     */
+    private void hapusFotoLamaAman(Long sekolahId, String path) {
+        try {
+            hapus(sekolahId, path);
+        } catch (RuntimeException e) {
+            log.warn("Gagal menghapus foto lama (sekolah={}, path={}): {}",
+                    sekolahId, path, e.getMessage());
         }
     }
 

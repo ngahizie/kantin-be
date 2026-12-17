@@ -17,6 +17,7 @@ import com.asqi.scholia_kantin_be.repository.kartu.KartuRepository;
 import com.asqi.scholia_kantin_be.repository.siswa.OrangTuaRepository;
 import com.asqi.scholia_kantin_be.repository.saldo.SaldoRepository;
 import com.asqi.scholia_kantin_be.repository.siswa.SiswaRepository;
+import com.asqi.scholia_kantin_be.service.storage.StorageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -64,6 +65,8 @@ class SiswaManajemenServiceTest {
     private IdGenerator idGenerator;
     @Mock
     private JamKantin jam;
+    @Mock
+    private StorageService storage;
 
     @InjectMocks
     private SiswaManajemenService service;
@@ -161,6 +164,50 @@ class SiswaManajemenServiceTest {
         assertThat(hasil.getNamaOrangTua()).isNull();
         assertThat(wali.isAktif()).isFalse();
         verify(orangTuaRepo).saveAll(List.of(wali));
+    }
+
+    @Test
+    @DisplayName("ganti foto siswa menghapus objek lama setelah update (#546)")
+    void gantiFotoMenghapusFotoLama() {
+        Siswa siswa = Siswa.builder().id(503L).sekolahId(SEKOLAH_A).nis("2026008").nama("Sinta")
+                .fotoUrl("sekolah-1/siswa/lama.png").aktif(true).build();
+
+        when(siswaRepo.findByIdAndSekolahId(503L, SEKOLAH_A)).thenReturn(Optional.of(siswa));
+        when(siswaRepo.existsBySekolahIdAndNisAndIdNot(SEKOLAH_A, "2026008", 503L)).thenReturn(false);
+        when(kartuRepo.findFirstBySekolahIdAndSiswaIdAndAktifTrue(SEKOLAH_A, 503L)).thenReturn(Optional.empty());
+        when(orangTuaRepo.findBySiswaIdAndSekolahId(503L, SEKOLAH_A)).thenReturn(List.of());
+        when(saldoRepo.findBySekolahIdAndSiswaId(SEKOLAH_A, 503L)).thenReturn(Optional.empty());
+
+        SimpanSiswaAdminRequest req = new SimpanSiswaAdminRequest();
+        req.setNis("2026008");
+        req.setNama("Sinta");
+        req.setFotoUrl("sekolah-1/siswa/baru.png");
+
+        service.perbarui(SEKOLAH_A, 503L, req, AKTOR_ADMIN);
+
+        verify(storage).hapusFotoLama(SEKOLAH_A, "sekolah-1/siswa/lama.png");
+    }
+
+    @Test
+    @DisplayName("foto siswa tidak berubah → objek lama tidak dihapus (#546)")
+    void fotoTidakBerubahTidakMenghapus() {
+        Siswa siswa = Siswa.builder().id(504L).sekolahId(SEKOLAH_A).nis("2026009").nama("Tari")
+                .fotoUrl("sekolah-1/siswa/sama.png").aktif(true).build();
+
+        when(siswaRepo.findByIdAndSekolahId(504L, SEKOLAH_A)).thenReturn(Optional.of(siswa));
+        when(siswaRepo.existsBySekolahIdAndNisAndIdNot(SEKOLAH_A, "2026009", 504L)).thenReturn(false);
+        when(kartuRepo.findFirstBySekolahIdAndSiswaIdAndAktifTrue(SEKOLAH_A, 504L)).thenReturn(Optional.empty());
+        when(orangTuaRepo.findBySiswaIdAndSekolahId(504L, SEKOLAH_A)).thenReturn(List.of());
+        when(saldoRepo.findBySekolahIdAndSiswaId(SEKOLAH_A, 504L)).thenReturn(Optional.empty());
+
+        SimpanSiswaAdminRequest req = new SimpanSiswaAdminRequest();
+        req.setNis("2026009");
+        req.setNama("Tari");
+        req.setFotoUrl("sekolah-1/siswa/sama.png");
+
+        service.perbarui(SEKOLAH_A, 504L, req, AKTOR_ADMIN);
+
+        verify(storage, never()).hapusFotoLama(any(), any());
     }
 
     @Test

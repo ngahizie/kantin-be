@@ -54,6 +54,22 @@ openssl rand -base64 48    # ≥ 32 byte entropi, cukup untuk HMAC-SHA256
 - [ ] `JWT_MOBILE_PUBLIC_KEY` = kunci **RS256 produksi** mobile-be 🟠 (#164)
 - [ ] Password **PostgreSQL / Redis / MinIO** terisi & kuat (bukan default dev)
 
+### Retensi object storage (#546)
+
+- [ ] Policy user aplikasi (`kantin-app`) memuat `s3:DeleteObject` pada
+      `arn:aws:s3:::kantin/sekolah-*` (tetap tanpa aksi bucket), agar foto lama
+      benar-benar terhapus saat `fotoUrl` menu/siswa diganti atau dikosongkan.
+      Prosedur: `README-DEV.md` §5.
+- [ ] Lifecycle rule bucket `kantin` terpasang dan terbukti dengan
+      `mc ilm ls lokal/kantin` (contoh aturan: `--expiry-days 365 --prefix "sekolah-"`;
+      prefix literal, bukan glob — `sekolah-/` tidak mengenai objek apa pun).
+      Rule ini mengenai semua objek `sekolah-<id>/...` termasuk `nota` dan objek
+      yang masih dirujuk DB; aturan kedua tanpa prefix tidak memperpanjang retensi
+      `nota` karena objeknya tetap cocok dengan `sekolah-`. Bila `nota` wajib lebih
+      lama, pisahkan dengan filter yang tidak tumpang tindih (mis. tag/filter atau
+      bucket terpisah). Ini jaring pengaman objek yatim; penghapusan saat update
+      berjalan di kode.
+
 ### B.1 Pemilik & jadwal rotasi ✅
 
 - Pemilik rahasia: peran **BE-1 (Fondasi)**; nama orang → `__________` (isi di tiket deploy)

@@ -269,7 +269,7 @@ cat > /tmp/kantin-app.json <<'JSON'
   "Version": "2012-10-17",
   "Statement": [
     { "Effect": "Allow",
-      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
       "Resource": ["arn:aws:s3:::kantin/sekolah-*"] }
   ]
 }
@@ -281,10 +281,40 @@ mc admin policy attach lokal kantin-app --user "$MINIO_ACCESS_KEY"
 
 Isi `MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY` aplikasi dengan user di atas (bukan
 root MinIO; `.secrets/minio_root_*` hanya untuk container). Policy sengaja hanya
-`GetObject`/`PutObject` pada objek `sekolah-*` — tanpa hak bucket (`CreateBucket`,
-`ListAllMyBuckets`), sehingga aplikasi tidak bisa membuat/menghapus bucket. Untuk
-lokal tanpa user terpisah, `MINIO_AUTO_CREATE_BUCKET=true` boleh dipakai sebagai
-jalan pintas (membuat bucket `kantin` saat unggah pertama).
+`GetObject`/`PutObject`/`DeleteObject` pada objek `sekolah-*` — tanpa hak bucket
+(`CreateBucket`, `ListAllMyBuckets`), sehingga aplikasi tidak bisa membuat/menghapus
+bucket. `DeleteObject` diperlukan agar foto lama benar-benar terhapus saat diganti
+(issue #546). Untuk lokal tanpa user terpisah, `MINIO_AUTO_CREATE_BUCKET=true` boleh
+dipakai sebagai jalan pintas (membuat bucket `kantin` saat unggah pertama).
+
+**Retensi objek (issue #546).** Semua foto menu/siswa memakai nama UUID, sehingga
+tanpa penghapusan objek lama kuota bucket tumbuh monoton. Sejak #546:
+
+- `StorageService.hapus(sekolahId, path)` menghapus satu objek dengan validasi tenant
+  yang sama seperti `buka()` (tenant lain ⇒ 404). Saat `fotoUrl` menu/siswa diganti
+  atau dikosongkan, service memanggil `hapusFotoLama()` **setelah** perubahan
+  tersimpan (best-effort: kegagalan storage dicatat WARNING, update tetap berhasil).
+- Pasang lifecycle rule bucket sebagai jaring pengaman untuk objek yatim (mis. hasil
+  unggahan sebelum #546 atau unggahan yang gagal disimpan ke DB). Jalankan sekali
+  dengan kredensial admin MinIO:
+
+```bash
+mc ilm add lokal/kantin --expiry-days 365 --prefix "sekolah-"
+```
+
+  `--prefix` adalah **prefix literal, bukan glob**: `sekolah-` cocok dengan kunci
+  `sekolah-<id>/...` semua tenant, sedangkan `sekolah-/` tidak akan mengenai satu
+  objek pun (rule tampak terpasang tetapi tidak meng-expire apa pun). Rule ini
+  mengenai **semua** objek berawalan `sekolah-`, termasuk folder `nota`, dan tidak
+  tahu apakah objek masih dirujuk DB — foto yang tidak pernah diganti dan lebih tua
+  dari `--expiry-days` juga ikut terhapus. Sesuaikan batas dengan kebijakan retensi
+  sekolah. Menambah aturan kedua tanpa prefix tidak memperpanjang retensi `nota`
+  karena objeknya tetap cocok dengan aturan `sekolah-`; bila `nota` wajib lebih
+  lama, pisahkan dengan filter yang tidak tumpang tindih (mis. filter tag atau
+  bucket/prefix terpisah) dan verifikasi daftar aturan lewat `mc ilm ls lokal/kantin`.
+  Rule ini hanya berlaku di MinIO lokal yang diprovisioning — di luar repo, pastikan
+  bucket produksi memiliki lifecycle rule setara dan buktikan lewat
+  `mc ilm ls lokal/kantin`.
 
 **`MINIO_URL_FINAL` — biarkan kosong (issue #545).** Bila diisi, `StorageService`
 mengembalikan URL absolut dan FE memakainya langsung, sehingga gambar diambil dari
