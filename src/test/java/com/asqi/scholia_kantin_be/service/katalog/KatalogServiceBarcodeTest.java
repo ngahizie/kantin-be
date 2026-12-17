@@ -9,6 +9,7 @@ import com.asqi.scholia_kantin_be.model.Menu;
 import com.asqi.scholia_kantin_be.repository.katalog.KategoriMenuRepository;
 import com.asqi.scholia_kantin_be.repository.katalog.MenuRepository;
 import com.asqi.scholia_kantin_be.repository.stok.StokRepository;
+import com.asqi.scholia_kantin_be.service.storage.StorageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,12 +37,13 @@ class KatalogServiceBarcodeTest {
         IdGenerator idGenerator = mock(IdGenerator.class);
         JamKantin jam = mock(JamKantin.class);
         AuditLogger auditLogger = mock(AuditLogger.class);
+        StorageService storage = mock(StorageService.class);
 
         when(idGenerator.berikutnyaLong()).thenReturn(101L);
         when(jam.sekarang()).thenReturn(OffsetDateTime.parse("2026-11-11T14:00:00+07:00"));
         when(menuRepo.save(any(Menu.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        service = new KatalogService(kategoriRepo, menuRepo, stokRepo, idGenerator, jam, auditLogger);
+        service = new KatalogService(kategoriRepo, menuRepo, stokRepo, idGenerator, jam, auditLogger, storage);
     }
 
     @Test

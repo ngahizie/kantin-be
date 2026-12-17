@@ -19,6 +19,7 @@ import com.asqi.scholia_kantin_be.repository.siswa.OrangTuaRepository;
 import com.asqi.scholia_kantin_be.repository.saldo.SaldoRepository;
 import com.asqi.scholia_kantin_be.repository.siswa.SiswaRepository;
 import com.asqi.scholia_kantin_be.service.katalog.KatalogService;
+import com.asqi.scholia_kantin_be.service.storage.StorageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
@@ -59,6 +60,7 @@ public class SiswaManajemenService {
     private final AuditLogger auditLogger;
     private final IdGenerator idGenerator;
     private final JamKantin jam;
+    private final StorageService storage;
 
     @Value("${minio.url-final:}")
     private String urlFinal;
@@ -185,6 +187,7 @@ public class SiswaManajemenService {
         }
 
         OffsetDateTime now = jam.sekarang();
+        String fotoLama = siswa.getFotoUrl();
         siswa.setNis(nis);
         siswa.setNisn(nisn);
         siswa.setNama(nama);
@@ -218,7 +221,14 @@ public class SiswaManajemenService {
                 sebelum,
                 ringkasSiswa(siswa, uidNorm));
 
-        return rakitDetail(sekolahId, siswa);
+        SiswaManajemenResponse hasil = rakitDetail(sekolahId, siswa);
+
+        // Retensi objek (#546): hapus foto lama setelah perubahan tersimpan.
+        if (!Objects.equals(fotoLama, fotoUrl)) {
+            storage.hapusFotoLama(sekolahId, fotoLama);
+        }
+
+        return hasil;
     }
 
     @Transactional

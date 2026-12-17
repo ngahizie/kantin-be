@@ -8,6 +8,7 @@ import com.asqi.scholia_kantin_be.dto.katalog.KategoriResponse;
 import com.asqi.scholia_kantin_be.enums.SatuanMenu;
 import com.asqi.scholia_kantin_be.helper.IdGenerator;
 import com.asqi.scholia_kantin_be.helper.JamKantin;
+import com.asqi.scholia_kantin_be.helper.PathFotoStorage;
 import com.asqi.scholia_kantin_be.model.KategoriMenu;
 import com.asqi.scholia_kantin_be.model.Menu;
 import com.asqi.scholia_kantin_be.repository.projection.JumlahMenuKategori;
@@ -15,20 +16,19 @@ import com.asqi.scholia_kantin_be.model.Stok;
 import com.asqi.scholia_kantin_be.repository.katalog.KategoriMenuRepository;
 import com.asqi.scholia_kantin_be.repository.katalog.MenuRepository;
 import com.asqi.scholia_kantin_be.repository.stok.StokRepository;
+import com.asqi.scholia_kantin_be.service.storage.StorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.net.URI;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -56,6 +56,7 @@ public class KatalogService {
     private final IdGenerator idGenerator;
     private final JamKantin jam;
     private final AuditLogger auditLogger;
+    private final StorageService storage;
 
     /**
      * Basis URL publik object storage ({@code minio.url-final}); boleh kosong.
@@ -313,6 +314,7 @@ public class KatalogService {
         if (satuan != null) {
             menu.setSatuan(satuan);
         }
+        String fotoLama = menu.getFotoUrl();
         if (fotoUrl != null) {
             validasiFotoUrlMilikTenant(sekolahId, fotoUrl, urlFinal);
             menu.setFotoUrl(fotoUrl);
@@ -332,6 +334,10 @@ public class KatalogService {
         // Ambang stok menipis tersinkron otomatis oleh trigger DB (V23, #196).
         auditLogger.catat(aktorId, sekolahId, "MENU_DIUBAH", "Menu",
                 String.valueOf(menuId), null, null, tersimpan.getNama());
+        // Retensi objek (#546): hapus foto lama setelah perubahan tersimpan.
+        if (!Objects.equals(fotoLama, tersimpan.getFotoUrl())) {
+            storage.hapusFotoLama(sekolahId, fotoLama);
+        }
         return tersimpan;
     }
 
@@ -431,10 +437,15 @@ public class KatalogService {
             return;
         }
         if (urlRendah.startsWith("/api/storage/")) {
-            pastikanPathMilikTenant(ambilPathDariUrlStorage(url), prefixTenant);
+            pastikanPathMilikTenant(PathFotoStorage.ambilPathDariUrlStorage(url), prefixTenant);
             return;
         }
-        String path = pathRelatifTerhadapBasis(url, basisPublik);
+        String path;
+        try {
+            path = PathFotoStorage.pathRelatifTerhadapBasis(url, basisPublik);
+        } catch (IllegalArgumentException e) {
+            throw new InvalidOperationException(e.getMessage());
+        }
         if (path != null) {
             pastikanPathMilikTenant(path.toLowerCase(Locale.ROOT), prefixTenant);
         }
@@ -454,86 +465,6 @@ public class KatalogService {
                 || !path.startsWith(prefixTenant)) {
             throw new InvalidOperationException("Foto menu harus berada di storage sekolah ini");
         }
-    }
-
-    /**
-     * Ambil path objek dari URL absolut yang host-nya sama dengan basis publik
-     * storage ({@code minio.url-final}).
-     *
-     * @param url         URL absolut dari request
-     * @param basisPublik basis URL publik storage; kosong berarti tidak ada
-     *                    URL absolut yang dianggap storage sendiri
-     * @return path relatif terhadap basis, atau {@code null} bila host berbeda
-     * @throws InvalidOperationException bila host sama tetapi path berada di
-     *                                   luar prefix basis
-     */
-    private static String pathRelatifTerhadapBasis(String url, String basisPublik) {
-        if (basisPublik == null || basisPublik.isBlank()) {
-            return null;
-        }
-        URI kandidat;
-        URI basis;
-        try {
-            kandidat = URI.create(url);
-            basis = URI.create(basisPublik.trim());
-        } catch (IllegalArgumentException e) {
-            return null; // bentuk tidak valid → biarkan anotasi yang menolak
-        }
-        if (kandidat.getHost() == null || basis.getHost() == null
-                || !kandidat.getHost().equalsIgnoreCase(basis.getHost())
-                || !samaSkema(kandidat, basis)
-                || portEfektif(kandidat) != portEfektif(basis)) {
-            return null;
-        }
-        String basisPath = basis.getPath() == null ? "" : basis.getPath();
-        String path = kandidat.getPath() == null ? "" : kandidat.getPath();
-        String awalan = basisPath.isEmpty() || basisPath.endsWith("/") ? basisPath : basisPath + "/";
-        if (!path.startsWith(awalan)) {
-            throw new InvalidOperationException("Foto menu harus berada di storage sekolah ini");
-        }
-        String relatif = path.substring(awalan.length());
-        return relatif.startsWith("/") ? relatif.substring(1) : relatif;
-    }
-
-    private static boolean samaSkema(URI a, URI b) {
-        return a.getScheme() != null && b.getScheme() != null
-                && a.getScheme().equalsIgnoreCase(b.getScheme());
-    }
-
-    /** Port efektif: skema tanpa port eksplisit memakai default 80/443. */
-    private static int portEfektif(URI uri) {
-        if (uri.getPort() >= 0) {
-            return uri.getPort();
-        }
-        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
-    }
-
-    /**
-     * Ambil parameter {@code path} dari URL {@code /api/storage/file?path=...}.
-     *
-     * <p>Query dipecah per {@code &} lalu dicari parameter yang namanya persis
-     * {@code path}; pencocokan substring lama membuat {@code ?xpath=...} ikut
-     * cocok (temuan review #377).
-     *
-     * @param url URL storage internal
-     * @return path ter-decode, atau {@code null} bila parameter tidak ada
-     */
-    private static String ambilPathDariUrlStorage(String url) {
-        int tandaTanya = url.indexOf('?');
-        if (tandaTanya < 0) {
-            return null;
-        }
-        String query = url.substring(tandaTanya + 1);
-        for (String bagian : query.split("&")) {
-            int samaDengan = bagian.indexOf('=');
-            if (samaDengan < 0) {
-                continue;
-            }
-            if ("path".equals(bagian.substring(0, samaDengan))) {
-                return URLDecoder.decode(bagian.substring(samaDengan + 1), StandardCharsets.UTF_8);
-            }
-        }
-        return null;
     }
 
     private String normalisasiNama(String nama) {

@@ -3,21 +3,31 @@ package com.asqi.scholia_kantin_be.service.storage;
 import com.asqi.scholia_kantin_be.component.exception.InvalidOperationException;
 import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import com.asqi.scholia_kantin_be.dto.storage.UploadResponse;
+import com.asqi.scholia_kantin_be.helper.LocalStorage;
 import com.asqi.scholia_kantin_be.helper.S3Storage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -189,5 +199,91 @@ class StorageServiceTest {
         assertThatThrownBy(() -> service.unggah(7L, "siswa", file("budi.svg")))
                 .isInstanceOf(InvalidOperationException.class)
                 .hasMessageContaining("tidak diizinkan untuk foto siswa");
+    }
+
+    @Test
+    @DisplayName("hapus path milik tenant lain ditolak sebagai 404 (#546)")
+    void hapusPathSekolahLainDitolak() throws Exception {
+        assertThatThrownBy(() -> service.hapus(7L, "sekolah-9/menu/a.png"))
+                .isInstanceOf(NotFoundEntity.class);
+        assertThatThrownBy(() -> service.hapus(7L, "menu/a.png"))
+                .isInstanceOf(NotFoundEntity.class);
+        verify(storage, never()).deleteFile(any());
+    }
+
+    @Test
+    @DisplayName("hapus path milik tenant diteruskan ke storage (#546)")
+    void hapusPathMilikTenantDiteruskan() throws Exception {
+        service.hapus(7L, "sekolah-7/menu/a.png");
+
+        verify(storage).deleteFile("sekolah-7/menu/a.png");
+    }
+
+    @Test
+    @DisplayName("error storage saat hapus → 400, bukan bocorkan internal (#546)")
+    void hapusErrorStorageJadiBadRequest() throws Exception {
+        doThrow(new Exception("MinIO mati")).when(storage).deleteFile("sekolah-7/menu/a.png");
+
+        assertThatThrownBy(() -> service.hapus(7L, "sekolah-7/menu/a.png"))
+                .isInstanceOf(InvalidOperationException.class)
+                .hasMessageContaining("Gagal menghapus berkas");
+    }
+
+    @Test
+    @DisplayName("hapusFotoLama mengenali path relatif, URL internal, dan URL absolut (#546)")
+    void hapusFotoLamaMengenaliBentukUrl() throws Exception {
+        ReflectionTestUtils.setField(service, "urlFinal", "https://cdn.test/kantin");
+
+        service.hapusFotoLama(7L, "sekolah-7/menu/a.png");
+        service.hapusFotoLama(7L, "/api/storage/file?path=sekolah-7%2Fmenu%2Fb.png");
+        service.hapusFotoLama(7L, "https://cdn.test/kantin/sekolah-7/menu/c.png");
+        service.hapusFotoLama(7L, "https://images.unsplash.com/foto.jpg");
+        service.hapusFotoLama(7L, "sekolah-9/menu/lain.png");
+        service.hapusFotoLama(7L, "/api/storage/file?xpath=sekolah-7%2Fmenu%2Fd.png");
+        service.hapusFotoLama(7L, null);
+        service.hapusFotoLama(7L, "  ");
+
+        verify(storage).deleteFile("sekolah-7/menu/a.png");
+        verify(storage).deleteFile("sekolah-7/menu/b.png");
+        verify(storage).deleteFile("sekolah-7/menu/c.png");
+        verify(storage, times(3)).deleteFile(any());
+    }
+
+    @Test
+    @DisplayName("kegagalan hapus foto lama tidak membuat update gagal (#546)")
+    void hapusFotoLamaMenelanKegagalanStorage() throws Exception {
+        doThrow(new Exception("MinIO mati")).when(storage).deleteFile("sekolah-7/menu/a.png");
+
+        assertThatCode(() -> service.hapusFotoLama(7L, "sekolah-7/menu/a.png"))
+                .doesNotThrowAnyException();
+        verify(storage).deleteFile("sekolah-7/menu/a.png");
+    }
+
+    @Test
+    @DisplayName("2x unggah lalu hapus foto lama → jumlah objek tetap 1 (#546)")
+    void gantiFotoMenuJumlahObjekTidakBertambah(@TempDir Path tempDir) throws Exception {
+        LocalStorage localStorage = new LocalStorage();
+        ReflectionTestUtils.setField(localStorage, "uploadDir", tempDir.toString());
+        ReflectionTestUtils.invokeMethod(localStorage, "init");
+        S3Storage s3 = new S3Storage("http://127.0.0.1:9000", "", "", localStorage);
+        StorageService nyata = new StorageService(s3);
+        ReflectionTestUtils.setField(nyata, "urlFinal", "");
+
+        UploadResponse pertama = nyata.unggah(7L, "menu", file("satu.png"));
+        UploadResponse kedua = nyata.unggah(7L, "menu", file("dua.png"));
+        assertThat(berkasDi(tempDir)).isEqualTo(2);
+
+        nyata.hapusFotoLama(7L, pertama.getUrl());
+
+        assertThat(berkasDi(tempDir)).isEqualTo(1);
+        assertThat(tempDir.resolve(kedua.getPath())).exists();
+        assertThat(tempDir.resolve(pertama.getPath())).doesNotExist();
+    }
+
+    /** Hitung jumlah berkas objek di bawah akar storage lokal uji. */
+    private static long berkasDi(Path akar) throws Exception {
+        try (Stream<Path> jalur = Files.walk(akar)) {
+            return jalur.filter(Files::isRegularFile).count();
+        }
     }
 }
