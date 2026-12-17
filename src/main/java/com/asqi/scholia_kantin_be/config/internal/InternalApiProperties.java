@@ -67,8 +67,8 @@ public class InternalApiProperties {
     /** Aktifkan endpoint internal. {@code false} ⇒ semua request internal ditolak (503). */
     private boolean enabled = true;
 
-    /** Toleransi jam anti-replay (detik) untuk {@code X-Internal-Timestamp}. Default 300. */
-    private long toleranceSeconds = 300;
+    /** Toleransi jam anti-replay (detik) untuk {@code X-Internal-Timestamp}. Default 60 (audit SEC-I04). */
+    private long toleranceSeconds = 60;
 
     /** Batas ukuran badan request (byte). Lewat batas ⇒ 413. Default 1 MiB. */
     private int maxBodyBytes = 1_048_576;
