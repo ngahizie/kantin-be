@@ -70,7 +70,8 @@ public class IntegrasiRestProperties {
      * Set {@code true} di <b>staging/produksi</b> agar tidak ada {@code *Fallback}
      * yang diam-diam aktif. Lihat {@link PemeriksaIntegrasiProduksi}.
      */
-    private boolean wajibAktif = false;
+    /** Default true (fail-closed, #562); false hanya boleh di profil dev. */
+    private boolean wajibAktif = true;
 
     /**
      * Satu endpoint REST yang bisa dinyalakan/dimatikan.
