@@ -14,24 +14,17 @@ WORKDIR /app
 
 # Cache Maven deps — layer hanya re-build kalau pom.xml berubah
 COPY pom.xml .
-COPY .mvn/ .mvn/
-COPY mvnw .
-# mvnw mengunduh distribusi Maven 3.9.12 dari repo.maven.apache.org pada
-# pemakaian pertama. Host itu membalas **HTTP 429 Too Many Requests** bila
-# di-hit terlalu sering — pernah menggagalkan CI `main` (job "Verifikasi image
-# produksi", issue #461) padahal kode tidak berubah. Unduhan diulang maksimal
-# 3x dengan jeda; kalau tetap gagal, build TETAP gagal (tidak lolos diam-diam).
-RUN chmod +x mvnw && \
-    berhasil=0; \
-    for i in 1 2 3; do \
-        if ./mvnw -B -q dependency:go-offline; then berhasil=1; break; fi; \
-        echo "go-offline gagal (percobaan $i/3) — ulangi dalam $((i * 10)) dtk"; \
-        sleep $((i * 10)); \
-    done; \
-    [ "$berhasil" = "1" ] || { echo "GAGAL: dependency:go-offline tidak berhasil setelah 3 percobaan"; exit 1; }
+# Pakai `mvn` dari paket Alpine (dipasang di atas), BUKAN ./mvnw.
+# ./mvnw mengunduh distribusi Maven 3.9.12 dari repo.maven.apache.org pada
+# pemakaian pertama; host itu membalas HTTP 429 Too Many Requests bila di-hit
+# terlalu sering dan sudah dua kali menggagalkan CI `main` (issue #461 dan
+# kejadian 2026-12-17 sesudah PR #563) padahal kode tidak berubah. Retry 3x
+# tidak menolong saat 429 berlangsung lebih dari semenit. `mvn` apk (3.9.16)
+# sudah ada di image, jadi tidak ada unduhan distribusi sama sekali.
+RUN mvn -B -q dependency:go-offline
 
 COPY src ./src
-RUN ./mvnw clean package -DskipTests -q
+RUN mvn -B clean package -DskipTests -q
 
 # ──────────────────────────────────────────
 # Stage 2: Runtime
