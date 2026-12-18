@@ -237,7 +237,7 @@ public class WebSecurityConfig {
         // diekspos di sini — tanpa ini browser menyembunyikannya walau server
         // mengirimnya. Retry-After juga tidak termasuk safelisted response header.
         config.setExposedHeaders(List.of("X-Request-Id", "X-RateLimit-Limit",
-                "X-RateLimit-Remaining", "Retry-After"));
+                "X-RateLimit-Remaining", "Retry-After", "Content-Disposition"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

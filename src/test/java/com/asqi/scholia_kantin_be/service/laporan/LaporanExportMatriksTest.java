@@ -337,7 +337,7 @@ class LaporanExportMatriksTest {
             case PENJUALAN_ITEM -> List.of("ID", "Item", "Qty");
             case PENJUALAN_KATEGORI -> List.of("ID", "Kategori", "Qty");
             case SALDO_MENGENDAP -> List.of("Kategori", "Jumlah Subjek", "Saldo");
-            case REKONSILIASI -> List.of("Pos", "Nilai");
+            case REKONSILIASI -> List.of("Rincian Catatan Uang", "Arah", "Nominal (Rp)");
             case STOK -> List.of("Menu ID", "Nama", "Stok", "Total Nilai Stok");
             case KERUGIAN_STOK -> List.of("Waktu", "Nama Menu", "Total Nilai");
             case BARANG_MASUK -> List.of("Waktu", "Menu ID", "Qty");
@@ -466,7 +466,7 @@ class LaporanExportMatriksTest {
         LaporanExportService.HasilEkspor hasil = service.ekspor(SEKOLAH_ID,
                 JenisLaporan.MUTASI_STOK, null, null, null, null, null);
 
-        assertThat(hasil.namaBerkas()).isEqualTo("laporan-mutasi-stok.xlsx");
+        assertThat(hasil.namaBerkas()).isEqualTo("laporan-mutasi-stok-semua-periode-sekolah7.xlsx");
         List<String> semua = new ArrayList<>();
         try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(hasil.isi()))) {
             Sheet sheet = wb.getSheetAt(0);
@@ -486,6 +486,61 @@ class LaporanExportMatriksTest {
                 eq(SEKOLAH_ID), org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(),
                 anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("#567: REKONSILIASI — baris evaluasi konsisten dengan invariant semua waktu + nama berkas unik")
+    void rekonsiliasiEvaluasiKonsisten() throws Exception {
+        LaporanExportService.HasilEkspor hasil = service.ekspor(SEKOLAH_ID,
+                JenisLaporan.REKONSILIASI, null, null, null, null, null);
+
+        assertThat(hasil.namaBerkas()).isEqualTo("cek-selisih-uang-27-11-2026-sekolah7.xlsx");
+
+        java.util.Map<String, String> nilai = new java.util.LinkedHashMap<>();
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(hasil.isi()))) {
+            Sheet sheet = wb.getSheetAt(0);
+            int barisHeader = cariBarisHeader(sheet,
+                    List.of("No", "Rincian Catatan Uang", "Arah", "Nominal (Rp)", "Keterangan"));
+            assertThat(barisHeader).isGreaterThanOrEqualTo(0);
+
+            int kolomRincian = -1;
+            int kolomNominal = -1;
+            for (Cell c : sheet.getRow(barisHeader)) {
+                String t = teks(c);
+                if (t.equals("Rincian Catatan Uang")) {
+                    kolomRincian = c.getColumnIndex();
+                }
+                if (t.equals("Nominal (Rp)")) {
+                    kolomNominal = c.getColumnIndex();
+                }
+            }
+            assertThat(kolomRincian).isGreaterThanOrEqualTo(0);
+            assertThat(kolomNominal).isGreaterThanOrEqualTo(0);
+
+            for (int r = barisHeader + 1; r <= sheet.getLastRowNum(); r++) {
+                Row row = sheet.getRow(r);
+                String label = teks(row, kolomRincian);
+                if (!label.isBlank()) {
+                    nilai.put(label, teks(row, kolomNominal));
+                }
+            }
+        }
+
+        // Fixture: topupOnline 10.000 + topupTunai 20.000 − refund 5.000
+        assertThat(nilai.get("TOTAL ISI SALDO AKHIR (periode: Top-up - Refund)")).isEqualTo("25000");
+        // Fixture: penjualan 85.000 − void 5.000
+        assertThat(nilai.get("TOTAL PENJUALAN AKHIR (periode)")).isEqualTo("80000");
+        assertThat(nilai.get("TOTAL PENAMBAHAN SALDO (semua waktu)")).isEqualTo("120000");
+        assertThat(nilai.get("TOTAL PENGURANGAN SALDO (semua waktu)")).isEqualTo("70000");
+        assertThat(nilai.get("SELISIH HITUNGAN UANG (semua waktu)")).isEqualTo("0");
+        assertThat(nilai.get("Status Kecocokan")).isEqualTo("Cocok");
+
+        // Invariant semua waktu yang dikunci: (kredit − debit) − saldo titipan = selisih
+        long kredit = Long.parseLong(nilai.get("TOTAL PENAMBAHAN SALDO (semua waktu)"));
+        long debit = Long.parseLong(nilai.get("TOTAL PENGURANGAN SALDO (semua waktu)"));
+        long saldo = Long.parseLong(nilai.get("Total Saldo Siswa (Titipan)"));
+        long selisih = Long.parseLong(nilai.get("SELISIH HITUNGAN UANG (semua waktu)"));
+        assertThat((kredit - debit) - saldo).isEqualTo(selisih);
     }
 
     @Test
