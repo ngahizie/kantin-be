@@ -208,7 +208,7 @@ class LaporanExportKetahananTest {
         LaporanExportService.HasilEkspor hasil = service.ekspor(SEKOLAH_ID,
                 JenisLaporan.MUTASI_STOK, null, null, null, null, null);
 
-        assertThat(hasil.namaBerkas()).isEqualTo("laporan-mutasi-stok.xlsx");
+        assertThat(hasil.namaBerkas()).isEqualTo("laporan-mutasi-stok-semua-periode-sekolah7.xlsx");
         try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(hasil.isi()))) {
             Sheet sheet = wb.getSheetAt(0);
             assertThat(adaTeks(sheet, "Semua Periode")).as("label periode").isTrue();

@@ -453,21 +453,46 @@ public class LaporanExportService {
                                            OffsetDateTime sampai, String label) {
         RingkasanRekonsiliasi r = wajib(saldo.rekonsiliasi(sekolahId, tgl, dari, sampai),
                 "rekonsiliasi saldo");
-        List<String> header = List.of("Pos", "Nilai");
+        // Isi berkas disamakan dengan PDF/halaman Cek Selisih Uang (No, Rincian,
+        // Arah, Nominal, Keterangan + baris evaluasi) supaya angka & label Excel
+        // tidak berbeda dari yang dilihat operator di layar.
+        long penjualanBersih = r.penjualan() - r.voidPenjualan();
+        long topupBersih = r.topupOnline() + r.topupTunai() - r.refund();
+        long totalPenggunaan = r.saldoMengendap() + penjualanBersih;
+        List<String> header = List.of("No", "Rincian Catatan Uang", "Arah", "Nominal (Rp)", "Keterangan");
         List<List<Object>> baris = List.of(
-                baris("Top-up online", r.topupOnline()),
-                baris("Top-up tunai", r.topupTunai()),
-                baris("Penjualan", r.penjualan()),
-                baris("Pembatalan / Refund Penjualan", r.voidPenjualan()),
-                baris("Koreksi masuk", r.koreksiMasuk()),
-                baris("Koreksi keluar", r.koreksiKeluar()),
-                baris("Refund", r.refund()),
-                baris("Transfer (net)", r.transfer()),
-                baris("Total saldo siswa (titipan)", r.saldoMengendap()),
-                baris("Total penambahan saldo (semua waktu)", r.totalKreditSemua()),
-                baris("Total pengurangan saldo (semua waktu)", r.totalDebitSemua()),
-                baris("Selisih", r.selisih()),
-                baris("Status Kecocokan", LabelLaporan.cocok(r.seimbang())));
+                baris("1", "Top-up Online Siswa", "Masuk", r.topupOnline(),
+                        "Pemasukan saldo via payment gateway / transfer virtual account"),
+                baris("2", "Top-up Tunai di TU", "Masuk", r.topupTunai(),
+                        "Penerimaan fisik uang tunai di Layanan TU"),
+                baris("3", "Pengembalian Saldo Siswa (Refund)", "Keluar", r.refund(),
+                        "Pengembalian sisa saldo bagi siswa yang lulus atau pindah sekolah"),
+                baris("4", "Total Penjualan Akhir Kantin", "Tetap", penjualanBersih,
+                        "Total penjualan " + r.penjualan() + " dikurangi pembatalan/refund "
+                                + r.voidPenjualan()),
+                baris("5", "Total Saldo Siswa (Titipan)", "Tetap", r.saldoMengendap(),
+                        "Total uang titipan yang tersimpan di kartu seluruh siswa"),
+                baris("6", "Koreksi Saldo Masuk", "Masuk", r.koreksiMasuk(),
+                        "Penyesuaian saldo tambah oleh bendahara dengan berita acara"),
+                baris("7", "Koreksi Saldo Keluar", "Keluar", r.koreksiKeluar(),
+                        "Penyesuaian saldo kurang oleh bendahara dengan berita acara"),
+                baris("8", "Refund Transaksi Kasir", "Masuk", r.voidPenjualan(),
+                        "Refund transaksi salah tap yang mengembalikan saldo"),
+                baris("9", "Transfer Saldo Antar Siswa", "Tetap", r.transfer(),
+                        "Pergeseran saldo antar kartu siswa (dampak net nol)"),
+                baris("", "TOTAL ISI SALDO AKHIR (Top-up - Refund)", "Evaluasi", topupBersih,
+                        "Hitungan: (Isi Saldo Online + Isi Saldo Tunai) - Pengembalian Saldo"),
+                baris("", "TOTAL UANG TERPAKAI & SISA SALDO (Siswa + Penjualan)", "Evaluasi",
+                        totalPenggunaan,
+                        "Hitungan: Total Saldo Siswa + Total Penjualan Akhir"),
+                baris("", "SELISIH HITUNGAN UANG", "Evaluasi", r.selisih(),
+                        r.seimbang() ? "Cocok (Selisih Rp 0)" : "Ada selisih - periksa uang kas!"),
+                baris("", "Status Kecocokan", "", LabelLaporan.cocok(r.seimbang()),
+                        r.seimbang() ? "Tidak ada selisih" : "Periksa kembali catatan uang"),
+                baris("", "Total penambahan saldo (semua waktu)", "", r.totalKreditSemua(),
+                        "Termasuk periode sebelum tanggal laporan"),
+                baris("", "Total pengurangan saldo (semua waktu)", "", r.totalDebitSemua(),
+                        "Termasuk periode sebelum tanggal laporan"));
         return berkas(sekolahId, "Cek Selisih Uang", label, header, baris);
     }
 
@@ -1026,8 +1051,33 @@ public class LaporanExportService {
                 "Periode Laporan: " + label);
         byte[] isi = excel.tulisMengalir(judul, judul, profil.nama(), profil.alamat(),
                 metadata, header, baris, null, null);
-        String nama = judul.replaceAll("\\s+", "-").toLowerCase() + ".xlsx";
+        String nama = namaBerkas(judul, label, sekolahId);
         return new HasilEkspor(nama, isi);
+    }
+
+    /**
+     * Nama berkas unduhan: slug judul + periode + id sekolah, mis.
+     * {@code cek-selisih-uang-18-12-2026-sekolah1.xlsx}.
+     *
+     * <p>Tanpa periode &amp; sekolah, dua ekspor berbeda (beda tanggal atau beda
+     * sekolah) memakai nama yang sama sehingga berkas lama bisa terbuka keliru
+     * di folder unduhan (keluhan "isi Excel kosong" 2026-12-18).
+     */
+    private static String namaBerkas(String judul, String label, Long sekolahId) {
+        String dasar = judul.replaceAll("\\s+", "-").toLowerCase();
+        String periode = label == null ? "" : label.replaceAll("[^0-9A-Za-z]+", "-")
+                .replaceAll("^-+|-+$", "").toLowerCase();
+        if (periode.length() > 32) {
+            periode = periode.substring(0, 32).replaceAll("-+$", "");
+        }
+        StringBuilder sb = new StringBuilder(dasar);
+        if (!periode.isBlank()) {
+            sb.append('-').append(periode);
+        }
+        if (sekolahId != null) {
+            sb.append("-sekolah").append(sekolahId);
+        }
+        return sb.append(".xlsx").toString();
     }
 
 
@@ -1046,7 +1096,7 @@ public class LaporanExportService {
                 "Periode Laporan: " + label);
         byte[] isi = excel.tulis(judul, judul, profil.nama(), profil.alamat(),
                 metadata, header, baris, barisTotal, catatanKaki);
-        String nama = judul.replaceAll("\\s+", "-").toLowerCase() + ".xlsx";
+        String nama = namaBerkas(judul, label, sekolahId);
         return new HasilEkspor(nama, isi);
     }
 

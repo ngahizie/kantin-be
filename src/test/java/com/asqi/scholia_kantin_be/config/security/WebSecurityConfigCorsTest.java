@@ -53,7 +53,8 @@ class WebSecurityConfigCorsTest {
         CorsConfiguration cors = konfigurasiUntuk("/api/kasir/tap");
 
         assertThat(cors.getExposedHeaders())
-                .contains("X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After", "X-Request-Id");
+                .contains("X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After", "X-Request-Id",
+                        "Content-Disposition");
     }
 
     @Test

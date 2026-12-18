@@ -337,7 +337,7 @@ class LaporanExportMatriksTest {
             case PENJUALAN_ITEM -> List.of("ID", "Item", "Qty");
             case PENJUALAN_KATEGORI -> List.of("ID", "Kategori", "Qty");
             case SALDO_MENGENDAP -> List.of("Kategori", "Jumlah Subjek", "Saldo");
-            case REKONSILIASI -> List.of("Pos", "Nilai");
+            case REKONSILIASI -> List.of("Rincian Catatan Uang", "Arah", "Nominal (Rp)");
             case STOK -> List.of("Menu ID", "Nama", "Stok", "Total Nilai Stok");
             case KERUGIAN_STOK -> List.of("Waktu", "Nama Menu", "Total Nilai");
             case BARANG_MASUK -> List.of("Waktu", "Menu ID", "Qty");
@@ -466,7 +466,7 @@ class LaporanExportMatriksTest {
         LaporanExportService.HasilEkspor hasil = service.ekspor(SEKOLAH_ID,
                 JenisLaporan.MUTASI_STOK, null, null, null, null, null);
 
-        assertThat(hasil.namaBerkas()).isEqualTo("laporan-mutasi-stok.xlsx");
+        assertThat(hasil.namaBerkas()).isEqualTo("laporan-mutasi-stok-semua-periode-sekolah7.xlsx");
         List<String> semua = new ArrayList<>();
         try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(hasil.isi()))) {
             Sheet sheet = wb.getSheetAt(0);
