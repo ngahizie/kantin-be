@@ -1,6 +1,7 @@
 package com.asqi.scholia_kantin_be.config.integrasi;
 
 import com.asqi.scholia_kantin_be.config.integrasi.IntegrasiRestProperties.Endpoint;
+import com.asqi.scholia_kantin_be.helper.ProfilDev;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -49,10 +50,28 @@ public class PemeriksaIntegrasiProduksi {
 
     @EventListener(ApplicationReadyEvent.class)
     public void periksa() {
-        if (!properties.isWajibAktif()) {
-            log.info("Penjaga integrasi produksi NONAKTIF (kantin.integrasi.wajib-aktif=false). "
-                    + "Aktifkan di staging/produksi agar tidak ada *Fallback yang dipakai (issue #164).");
+        // #562: penjaga ini hanya berlaku di luar profil dev. Di local/test/demo/
+        // loadtest *Fallback memang disengaja (tanpa kredensial tim SKOOLIA), jadi
+        // pemeriksaan dilewati apa pun nilai wajib-aktif — kalau tidak, setiap
+        // mesin dev dan setiap IT (profil default `local`) gagal start.
+        boolean dev = ProfilDev.apakah(environment.getActiveProfiles(),
+                ProfilDev.daftar(environment.getProperty(ProfilDev.PROPERTI, ProfilDev.DEFAULT)));
+        if (dev) {
+            log.info("Penjaga integrasi produksi dilewati di profil dev {} (wajib-aktif={}). "
+                            + "Aktifkan di staging/produksi agar tidak ada *Fallback yang dipakai (issue #164, #562).",
+                    java.util.Arrays.toString(environment.getActiveProfiles()), properties.isWajibAktif());
             return;
+        }
+        if (!properties.isWajibAktif()) {
+            // Default kini true. Mematikannya di luar profil dev berarti produksi
+            // berjalan diam-diam dengan *Fallback (Buku Kas dilewati, Aktivasi
+            // fail-open) tanpa error — persis yang ingin dicegah #562.
+            throw new IllegalStateException(
+                    "kantin.integrasi.wajib-aktif=false hanya boleh di profil dev ("
+                            + ProfilDev.DEFAULT + "); profil aktif: "
+                            + java.util.Arrays.toString(environment.getActiveProfiles())
+                            + ". Di staging/produksi biarkan true agar start gagal bila masih ada "
+                            + "*Fallback (issue #164, #562).");
         }
 
         List<String> masalah = new ArrayList<>();
