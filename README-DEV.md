@@ -364,6 +364,11 @@ Aturan: **semua panggilan lintas-sistem wajib lewat `service/integrasi/`** —
 tidak boleh dipanggil langsung dari controller atau service domain
 (AGENTS.md §6, CONVENTIONS.md).
 
+Syarat transport: `base-url` adapter **wajib `https://`** untuk host
+non-loopback (issue #561) — token Bearer/HMAC dan data siswa tidak boleh lewat
+plaintext. `PemeriksaIntegrasiProduksi` menolak start bila ada adapter aktif
+dengan `http://` ke host selain `localhost`/`127.0.0.1`/`[::1]`.
+
 | Target | Kegunaan | Status |
 |---|---|---|
 | `admin-be` | Buku Kas (posting penjualan/belanja), data siswa | ⛔ tergantung Q1, Q3 |

@@ -24,6 +24,9 @@ import java.util.List;
  *       ({@code kantin.integrasi.<nama>.enabled=false}) — artinya {@code *Fallback}
  *       masih dipakai; atau</li>
  *   <li>adapter aktif tetapi {@code base-url} kosong (panggilan akan gagal); atau</li>
+ *   <li>adapter aktif dengan {@code base-url} {@code http://} ke host non-loopback
+ *       — token Bearer/HMAC dan data siswa akan lewat plaintext (wajib
+ *       {@code https://}, issue #561); atau</li>
  *   <li>public key <b>RS256</b> admin-be / mobile-be belum terpasang
  *       ({@code jwt.admin-public-key} / {@code jwt.mobile-public-key}) — token
  *       produksi tidak dapat diverifikasi (PRD §11.10); atau</li>
@@ -83,6 +86,11 @@ public class PemeriksaIntegrasiProduksi {
             } else if (kosong(adapter.endpoint().getBaseUrl())) {
                 masalah.add("adapter '" + adapter.nama() + "' aktif tetapi base-url kosong "
                         + "(kantin.integrasi." + adapter.kunci() + ".base-url)");
+            } else if (httpNonLoopback(adapter.endpoint().getBaseUrl())) {
+                // #561: token Bearer/HMAC dan data siswa tidak boleh lewat plaintext.
+                // Loopback tetap diizinkan untuk dev/uji; host lain wajib https.
+                masalah.add("adapter '" + adapter.nama() + "' memakai base-url http:// non-loopback "
+                        + "(wajib https): " + adapter.endpoint().getBaseUrl());
             }
         }
 
@@ -129,6 +137,38 @@ public class PemeriksaIntegrasiProduksi {
 
     private static boolean kosong(String nilai) {
         return nilai == null || nilai.isBlank();
+    }
+
+    /**
+     * {@code true} bila {@code baseUrl} memakai skema {@code http://} ke host
+     * yang bukan loopback (issue #561).
+     *
+     * <p>Token Bearer/HMAC dan data siswa tidak boleh lewat plaintext di
+     * jaringan bersama. Loopback ({@code localhost}, {@code 127.0.0.1},
+     * {@code [::1]}) tetap diizinkan untuk dev/uji; {@code https://} selalu lolos.
+     */
+    static boolean httpNonLoopback(String baseUrl) {
+        if (kosong(baseUrl)) {
+            return false;
+        }
+        String u = baseUrl.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!u.startsWith("http://")) {
+            return false;
+        }
+        String sisa = u.substring("http://".length());
+        int garis = sisa.indexOf('/');
+        String hostPort = garis >= 0 ? sisa.substring(0, garis) : sisa;
+        String host = hostPort;
+        if (host.startsWith("[")) {
+            int tutup = host.indexOf(']');
+            host = tutup >= 0 ? host.substring(0, tutup + 1) : host;
+        } else {
+            int titikDua = host.indexOf(':');
+            if (titikDua >= 0) {
+                host = host.substring(0, titikDua);
+            }
+        }
+        return !(host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]"));
     }
 
     /** Satu adapter integrasi: nama tampil, kunci properti, dan konfigurasi endpoint-nya. */

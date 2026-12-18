@@ -86,8 +86,12 @@ Untuk memastikan **tidak ada `*Fallback` yang dipakai di staging/produksi**,
 (`ApplicationReadyEvent`). Bila `kantin.integrasi.wajib-aktif=true`, start
 **DIGAGALKAN** (gagal-tertutup) ketika:
 
-- salah satu dari **6 adapter** belum aktif (`…enabled=false` → masih `*Fallback`);
+- salah satu dari **7 adapter** belum aktif (`…enabled=false` → masih `*Fallback`);
 - adapter aktif tetapi `base-url` kosong;
+- adapter aktif dengan `base-url` `http://` ke host **non-loopback** — token
+  Bearer/HMAC dan data siswa akan lewat plaintext di jaringan bersama, jadi
+  wajib `https://` (#561). `http://localhost` / `http://127.0.0.1` / `http://[::1]`
+  tetap diizinkan untuk dev/uji;
 - public key **RS256** admin-be / mobile-be belum terpasang
   (`jwt.admin-public-key` / `jwt.mobile-public-key`).
 
@@ -96,15 +100,17 @@ Untuk memastikan **tidak ada `*Fallback` yang dipakai di staging/produksi**,
 kantin.integrasi.wajib-aktif=true
 ```
 
-Default `false` agar dev/demo/test (yang memang memakai `*Fallback` karena
-kontrak tim SKOOLIA belum final) tetap berjalan. Pola sama dengan
-`PemeriksaTopologiDatabase` (ADR-0010/Q11).
+Default `true` sejak #562 (fail-closed); pemeriksaan dilewati di profil dev
+(`local`, `test`, `demo`, `loadtest`) agar dev/demo/test tetap memakai
+`*Fallback` tanpa menggagalkan start. Mematikan `wajib-aktif=false` di luar
+profil dev kini menolak start. Pola sama dengan `PemeriksaTopologiDatabase`
+(ADR-0010/Q11).
 
 ## Verifikasi
 
 ```bash
 ./mvnw test -Dtest=AdapterRestWireMockTest          # 22 uji kontrak
-./mvnw test -Dtest=PemeriksaIntegrasiProduksiTest   # 6 uji penjaga produksi (#164)
+./mvnw test -Dtest=PemeriksaIntegrasiProduksiTest   # 16 uji penjaga produksi (#164, #561)
 ```
 
 WireMock berjalan embedded sehingga uji ini **tidak butuh Docker** dan ikut
