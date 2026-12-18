@@ -182,12 +182,14 @@ class PemeriksaIntegrasiProduksiTest {
     }
 
     @Test
-    @DisplayName("wajib-aktif=false → shim login dev tidak menggagalkan start (#560)")
-    void shimDevTanpaWajibAktifLolos() {
-        MockEnvironment env = new MockEnvironment();
-        env.setActiveProfiles("prod");
+    @DisplayName("profil dev (local) → penjaga dilewati, shim login dev tetap boleh (#560/#562)")
+    void shimDevDiProfilDevLolos() {
+        // Di profil dev shim memang disengaja hidup (DevLoginController @Profile("local"));
+        // penjaga produksi dilewati lebih dulu (#562) sehingga tidak menggagalkan start.
+        MockEnvironment env = envKunciLengkap();
+        env.setActiveProfiles("local");
         env.setProperty("kantin.dev-login.enabled", "true");
-        var pemeriksa = new PemeriksaIntegrasiProduksi(new IntegrasiRestProperties(), env);
+        var pemeriksa = new PemeriksaIntegrasiProduksi(lengkap(), env);
 
         assertThatCode(pemeriksa::periksa).doesNotThrowAnyException();
     }
