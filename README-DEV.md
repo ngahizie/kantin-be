@@ -115,10 +115,12 @@ cp src/main/resources/application-local.properties.example \
 Lalu isi nilai `<GANTI_...>` di `application-local.properties`.
 File ini **sudah di-`.gitignore`** — jangan pernah commit kredensial.
 
-Profil default sudah `local` (`spring.profiles.active`), jadi cukup:
+Profil **tidak** lagi ber-default ke `local` (issue #560) — aplikasi wajib
+disetel profilnya secara eksplisit, agar deployment yang lupa env var tidak
+diam-diam berjalan sebagai profil dev:
 
 ```bash
-./mvnw spring-boot:run
+SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
 ```
 
 Port aplikasi: **8082** (admin-be 8081, agar tidak bentrok).
