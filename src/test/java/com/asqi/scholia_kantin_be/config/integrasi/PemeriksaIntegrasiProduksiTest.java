@@ -20,13 +20,13 @@ class PemeriksaIntegrasiProduksiTest {
     private IntegrasiRestProperties lengkap() {
         IntegrasiRestProperties p = new IntegrasiRestProperties();
         p.setWajibAktif(true);
-        isi(p.getBukukas(), "http://admin-be:8081");
-        isi(p.getNotifikasi(), "http://mobile-be:8083");
-        isi(p.getKartuLookup(), "http://admin-be:8081");
-        isi(p.getCariSiswa(), "http://admin-be:8081");
-        isi(p.getStatusSiswa(), "http://admin-be:8081");
-        isi(p.getUidSiswa(), "http://admin-be:8081");
-        isi(p.getAktivasi(), "http://internal-be:8084");
+        isi(p.getBukukas(), "https://admin-be.internal");
+        isi(p.getNotifikasi(), "https://mobile-be.internal");
+        isi(p.getKartuLookup(), "https://admin-be.internal");
+        isi(p.getCariSiswa(), "https://admin-be.internal");
+        isi(p.getStatusSiswa(), "https://admin-be.internal");
+        isi(p.getUidSiswa(), "https://admin-be.internal");
+        isi(p.getAktivasi(), "https://internal-be.internal");
         return p;
     }
 
@@ -192,5 +192,60 @@ class PemeriksaIntegrasiProduksiTest {
         var pemeriksa = new PemeriksaIntegrasiProduksi(lengkap(), env);
 
         assertThatCode(pemeriksa::periksa).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("#561: base-url http:// non-loopback saat wajib-aktif → start DIGAGALKAN")
+    void httpNonLoopbackDigagalkan() {
+        IntegrasiRestProperties p = lengkap();
+        p.getBukukas().setBaseUrl("http://admin-be.internal");
+        var pemeriksa = new PemeriksaIntegrasiProduksi(p, envKunciLengkap());
+
+        assertThatThrownBy(pemeriksa::periksa)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Buku Kas")
+                .hasMessageContaining("http:// non-loopback")
+                .hasMessageContaining("wajib https");
+    }
+
+    @Test
+    @DisplayName("#561: base-url https:// lolos")
+    void httpsLolos() {
+        assertThatCode(() -> new PemeriksaIntegrasiProduksi(lengkap(), envKunciLengkap()).periksa())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("#561: http://localhost di profil dev → lolos")
+    void httpLoopbackDiProfilDevLolos() {
+        IntegrasiRestProperties p = lengkap();
+        p.getBukukas().setBaseUrl("http://localhost:8081");
+        MockEnvironment env = envKunciLengkap();
+        env.setActiveProfiles("local");
+
+        assertThatCode(() -> new PemeriksaIntegrasiProduksi(p, env).periksa())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("#561: helper httpNonLoopback — loopback & https aman, host lain ditolak")
+    void helperHttpNonLoopback() {
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("https://admin-be.internal")).isFalse();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://localhost:8081")).isFalse();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://127.0.0.1:8081")).isFalse();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://[::1]:8081")).isFalse();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://admin-be.internal")).isTrue();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://10.0.0.5:8081/api")).isTrue();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://localhost.evil.com")).isTrue();
+        // review #568: userinfo tidak boleh membuat host loopback palsu lolos
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://localhost:8081@evil.com/path"))
+                .isTrue();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://127.0.0.1@evil.com")).isTrue();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://user@evil.com:8080")).isTrue();
+        // userinfo ke host loopback tetap diizinkan (host sebenarnya loopback)
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://user:pass@localhost:8081")).isFalse();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://localhost?x=1")).isFalse();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("")).isFalse();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback(null)).isFalse();
     }
 }
