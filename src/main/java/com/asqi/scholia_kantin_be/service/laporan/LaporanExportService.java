@@ -454,11 +454,13 @@ public class LaporanExportService {
         RingkasanRekonsiliasi r = wajib(saldo.rekonsiliasi(sekolahId, tgl, dari, sampai),
                 "rekonsiliasi saldo");
         // Isi berkas disamakan dengan PDF/halaman Cek Selisih Uang (No, Rincian,
-        // Arah, Nominal, Keterangan + baris evaluasi) supaya angka & label Excel
-        // tidak berbeda dari yang dilihat operator di layar.
+        // Arah, Nominal, Keterangan). Baris evaluasi dipisah tegas antara basis
+        // PERIODE (top-up/penjualan) dan SEMUA WAKTU (saldo titipan, total kredit,
+        // total debit, selisih) — `selisih` dari RingkasanRekonsiliasi adalah
+        // invariant semua waktu: (totalKreditSemua - totalDebitSemua) -
+        // saldoMengendap, BUKAN selisih dua total periode di atasnya (review #567).
         long penjualanBersih = r.penjualan() - r.voidPenjualan();
         long topupBersih = r.topupOnline() + r.topupTunai() - r.refund();
-        long totalPenggunaan = r.saldoMengendap() + penjualanBersih;
         List<String> header = List.of("No", "Rincian Catatan Uang", "Arah", "Nominal (Rp)", "Keterangan");
         List<List<Object>> baris = List.of(
                 baris("1", "Top-up Online Siswa", "Masuk", r.topupOnline(),
@@ -480,19 +482,19 @@ public class LaporanExportService {
                         "Refund transaksi salah tap yang mengembalikan saldo"),
                 baris("9", "Transfer Saldo Antar Siswa", "Tetap", r.transfer(),
                         "Pergeseran saldo antar kartu siswa (dampak net nol)"),
-                baris("", "TOTAL ISI SALDO AKHIR (Top-up - Refund)", "Evaluasi", topupBersih,
-                        "Hitungan: (Isi Saldo Online + Isi Saldo Tunai) - Pengembalian Saldo"),
-                baris("", "TOTAL UANG TERPAKAI & SISA SALDO (Siswa + Penjualan)", "Evaluasi",
-                        totalPenggunaan,
-                        "Hitungan: Total Saldo Siswa + Total Penjualan Akhir"),
-                baris("", "SELISIH HITUNGAN UANG", "Evaluasi", r.selisih(),
-                        r.seimbang() ? "Cocok (Selisih Rp 0)" : "Ada selisih - periksa uang kas!"),
+                baris("", "TOTAL ISI SALDO AKHIR (periode: Top-up - Refund)", "Evaluasi", topupBersih,
+                        "Hitungan periode: (Top-up Online + Top-up Tunai) - Refund"),
+                baris("", "TOTAL PENJUALAN AKHIR (periode)", "Evaluasi", penjualanBersih,
+                        "Hitungan periode: Penjualan - Pembatalan/Refund Penjualan"),
+                baris("", "TOTAL PENAMBAHAN SALDO (semua waktu)", "Evaluasi", r.totalKreditSemua(),
+                        "Seluruh kredit saldo sejak awal, tidak dibatasi periode"),
+                baris("", "TOTAL PENGURANGAN SALDO (semua waktu)", "Evaluasi", r.totalDebitSemua(),
+                        "Seluruh debit saldo sejak awal, tidak dibatasi periode"),
+                baris("", "SELISIH HITUNGAN UANG (semua waktu)", "Evaluasi", r.selisih(),
+                        "Invariant semua waktu: (Total Penambahan - Total Pengurangan) - "
+                                + "Total Saldo Siswa = Selisih; bukan selisih dua total periode di atas"),
                 baris("", "Status Kecocokan", "", LabelLaporan.cocok(r.seimbang()),
-                        r.seimbang() ? "Tidak ada selisih" : "Periksa kembali catatan uang"),
-                baris("", "Total penambahan saldo (semua waktu)", "", r.totalKreditSemua(),
-                        "Termasuk periode sebelum tanggal laporan"),
-                baris("", "Total pengurangan saldo (semua waktu)", "", r.totalDebitSemua(),
-                        "Termasuk periode sebelum tanggal laporan"));
+                        r.seimbang() ? "Tidak ada selisih" : "Periksa kembali catatan uang"));
         return berkas(sekolahId, "Cek Selisih Uang", label, header, baris);
     }
 
@@ -1064,9 +1066,9 @@ public class LaporanExportService {
      * di folder unduhan (keluhan "isi Excel kosong" 2026-12-18).
      */
     private static String namaBerkas(String judul, String label, Long sekolahId) {
-        String dasar = judul.replaceAll("\\s+", "-").toLowerCase();
+        String dasar = judul.replaceAll("\\s+", "-").toLowerCase(java.util.Locale.ROOT);
         String periode = label == null ? "" : label.replaceAll("[^0-9A-Za-z]+", "-")
-                .replaceAll("^-+|-+$", "").toLowerCase();
+                .replaceAll("^-+|-+$", "").toLowerCase(java.util.Locale.ROOT);
         if (periode.length() > 32) {
             periode = periode.substring(0, 32).replaceAll("-+$", "");
         }
