@@ -34,6 +34,9 @@ Keterangan penanda:
 - [ ] `KANTIN_OPENAPI_PUBLIC` **tidak** `true` (default fail-closed; atau dibatasi di balik JWT/gateway)
 - [ ] `KANTIN_METRICS_PUBLIC` **tidak** `true` (default fail-closed; atau allowlist scraper Prometheus)
 - [ ] Semua `KANTIN_INTEGRASI_*_ENABLED=false` kecuali endpoint nyatanya **sudah siap** (lihat #164)
+- [ ] `KANTIN_INTEGRASI_WAJIB_AKTIF=true` (default sejak #562) — nilai `false`
+      hanya diterima di profil dev; di staging/produksi aplikasi menolak start
+      bila masih ada `*Fallback` (Buku Kas dilewati, Aktivasi fail-open)
 
 ## B. Rahasia & kunci 🔴
 

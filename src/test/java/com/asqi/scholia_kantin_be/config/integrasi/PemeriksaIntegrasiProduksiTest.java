@@ -4,6 +4,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -37,18 +38,60 @@ class PemeriksaIntegrasiProduksiTest {
     /** Environment dengan public key RS256 admin & mobile terpasang. */
     private MockEnvironment envKunciLengkap() {
         MockEnvironment e = new MockEnvironment();
+        // Profil non-dev: sejak #562 pemeriksaan dilewati di profil dev, jadi
+        // uji yang ingin menguji penjaga harus memakai profil produksi.
+        e.setActiveProfiles("staging");
         e.setProperty("jwt.admin-public-key", "MIIBIjANBgkq...admin");
         e.setProperty("jwt.mobile-public-key", "MIIBIjANBgkq...mobile");
         return e;
     }
 
     @Test
-    @DisplayName("wajib-aktif=false → tidak pernah menggagalkan start (dev/demo/test)")
+    @DisplayName("wajib-aktif=false di profil dev → lolos (dev/demo/test)")
     void nonaktifAman() {
-        IntegrasiRestProperties kosong = new IntegrasiRestProperties(); // semua fallback
-        var pemeriksa = new PemeriksaIntegrasiProduksi(kosong, new MockEnvironment());
+        IntegrasiRestProperties kosong = new IntegrasiRestProperties();
+        kosong.setWajibAktif(false); // semua fallback
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("local");
+        var pemeriksa = new PemeriksaIntegrasiProduksi(kosong, env);
 
         assertThatCode(pemeriksa::periksa).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("default wajib-aktif = true (#562, fail-closed)")
+    void defaultWajibAktifTrue() {
+        assertThat(new IntegrasiRestProperties().isWajibAktif())
+                .as("tanpa env var, penjaga integrasi wajib aktif")
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("#562: wajib-aktif=false di profil non-dev → start DIGAGALKAN")
+    void nonaktifDiProfilNonDevGagal() {
+        IntegrasiRestProperties p = lengkap();
+        p.setWajibAktif(false);
+
+        for (String profil : new String[] {"staging", "produksi", "prod", "local,staging"}) {
+            MockEnvironment env = envKunciLengkap();
+            env.setActiveProfiles(profil.split(","));
+            var pemeriksa = new PemeriksaIntegrasiProduksi(p, env);
+
+            assertThatThrownBy(pemeriksa::periksa)
+                    .as("profil %s tidak boleh mematikan penjaga integrasi", profil)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("hanya boleh di profil dev");
+        }
+    }
+
+    @Test
+    @DisplayName("#562: wajib-aktif=false tanpa profil aktif → dianggap dev, lolos")
+    void nonaktifTanpaProfilLolos() {
+        IntegrasiRestProperties p = new IntegrasiRestProperties();
+        p.setWajibAktif(false);
+
+        assertThatCode(() -> new PemeriksaIntegrasiProduksi(p, new MockEnvironment()).periksa())
+                .doesNotThrowAnyException();
     }
 
     @Test
@@ -102,6 +145,7 @@ class PemeriksaIntegrasiProduksiTest {
     @DisplayName("wajib-aktif=true & public key RS256 admin kosong → DIGAGALKAN")
     void kunciAdminKosong() {
         MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("staging");
         env.setProperty("jwt.mobile-public-key", "MIIBIjANBgkq...mobile"); // admin kosong
         var pemeriksa = new PemeriksaIntegrasiProduksi(lengkap(), env);
 
@@ -114,6 +158,7 @@ class PemeriksaIntegrasiProduksiTest {
     @DisplayName("wajib-aktif=true & public key RS256 mobile kosong → DIGAGALKAN")
     void kunciMobileKosong() {
         MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("staging");
         env.setProperty("jwt.admin-public-key", "MIIBIjANBgkq...admin"); // mobile kosong
         var pemeriksa = new PemeriksaIntegrasiProduksi(lengkap(), env);
 
