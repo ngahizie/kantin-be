@@ -25,7 +25,10 @@ import java.util.List;
  *   <li>adapter aktif tetapi {@code base-url} kosong (panggilan akan gagal); atau</li>
  *   <li>public key <b>RS256</b> admin-be / mobile-be belum terpasang
  *       ({@code jwt.admin-public-key} / {@code jwt.mobile-public-key}) — token
- *       produksi tidak dapat diverifikasi (PRD §11.10).</li>
+ *       produksi tidak dapat diverifikasi (PRD §11.10); atau</li>
+ *   <li>shim login dev aktif ({@code kantin.dev-login.enabled=true}) — shim itu
+ *       menerbitkan token RS256 sendiri dan melewati integrasi identitas
+ *       admin-be total (issue #560).</li>
  * </ol>
  *
  * <p><b>Default {@code wajib-aktif=false}</b> agar dev/demo/test (yang memang
@@ -72,6 +75,14 @@ public class PemeriksaIntegrasiProduksi {
         }
         if (kosong(environment.getProperty("jwt.mobile-public-key"))) {
             masalah.add("public key RS256 mobile-be kosong (jwt.mobile-public-key / JWT_MOBILE_PUBLIC_KEY)");
+        }
+
+        // Shim login dev (#560): hanya hidup di profil local, tetapi bila operator
+        // mengaktifkannya bersama wajib-aktif (mis. profil campuran), token lokal
+        // akan melewati admin-be sebagai satu-satunya penerbit JWT (ADR-0002).
+        if (Boolean.TRUE.equals(environment.getProperty("kantin.dev-login.enabled", Boolean.class))) {
+            masalah.add("shim login dev aktif (kantin.dev-login.enabled=true) — "
+                    + "shim tidak boleh aktif saat kantin.integrasi.wajib-aktif=true");
         }
 
         if (!masalah.isEmpty()) {

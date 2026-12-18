@@ -121,4 +121,29 @@ class PemeriksaIntegrasiProduksiTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("mobile-be");
     }
+
+    @Test
+    @DisplayName("profil non-dev + wajib-aktif & shim login dev aktif → DIGAGALKAN (#560)")
+    void shimDevAktifDigagalkan() {
+        MockEnvironment env = envKunciLengkap();
+        env.setActiveProfiles("prod");
+        env.setProperty("kantin.dev-login.enabled", "true");
+        var pemeriksa = new PemeriksaIntegrasiProduksi(lengkap(), env);
+
+        assertThatThrownBy(pemeriksa::periksa)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("kantin.dev-login.enabled=true")
+                .hasMessageContaining("wajib-aktif=true");
+    }
+
+    @Test
+    @DisplayName("wajib-aktif=false → shim login dev tidak menggagalkan start (#560)")
+    void shimDevTanpaWajibAktifLolos() {
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("prod");
+        env.setProperty("kantin.dev-login.enabled", "true");
+        var pemeriksa = new PemeriksaIntegrasiProduksi(new IntegrasiRestProperties(), env);
+
+        assertThatCode(pemeriksa::periksa).doesNotThrowAnyException();
+    }
 }
