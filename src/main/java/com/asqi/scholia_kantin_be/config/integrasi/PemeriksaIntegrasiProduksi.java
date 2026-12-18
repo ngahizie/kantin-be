@@ -146,6 +146,11 @@ public class PemeriksaIntegrasiProduksi {
      * <p>Token Bearer/HMAC dan data siswa tidak boleh lewat plaintext di
      * jaringan bersama. Loopback ({@code localhost}, {@code 127.0.0.1},
      * {@code [::1]}) tetap diizinkan untuk dev/uji; {@code https://} selalu lolos.
+     *
+     * <p><b>Userinfo dibuang lebih dulu</b> (ambil bagian setelah {@code @}
+     * terakhir pada authority): tanpa itu {@code http://localhost:8081@evil.com}
+     * terbaca ber-host {@code localhost} padahal host sebenarnya {@code evil.com}
+     * (review #568).
      */
     static boolean httpNonLoopback(String baseUrl) {
         if (kosong(baseUrl)) {
@@ -156,9 +161,19 @@ public class PemeriksaIntegrasiProduksi {
             return false;
         }
         String sisa = u.substring("http://".length());
-        int garis = sisa.indexOf('/');
-        String hostPort = garis >= 0 ? sisa.substring(0, garis) : sisa;
-        String host = hostPort;
+        int akhir = sisa.length();
+        for (char pemisah : new char[] {'/', '?', '#'}) {
+            int idx = sisa.indexOf(pemisah);
+            if (idx >= 0 && idx < akhir) {
+                akhir = idx;
+            }
+        }
+        String authority = sisa.substring(0, akhir);
+        int at = authority.lastIndexOf('@');
+        if (at >= 0) {
+            authority = authority.substring(at + 1);
+        }
+        String host = authority;
         if (host.startsWith("[")) {
             int tutup = host.indexOf(']');
             host = tutup >= 0 ? host.substring(0, tutup + 1) : host;

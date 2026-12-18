@@ -237,6 +237,14 @@ class PemeriksaIntegrasiProduksiTest {
         assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://admin-be.internal")).isTrue();
         assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://10.0.0.5:8081/api")).isTrue();
         assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://localhost.evil.com")).isTrue();
+        // review #568: userinfo tidak boleh membuat host loopback palsu lolos
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://localhost:8081@evil.com/path"))
+                .isTrue();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://127.0.0.1@evil.com")).isTrue();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://user@evil.com:8080")).isTrue();
+        // userinfo ke host loopback tetap diizinkan (host sebenarnya loopback)
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://user:pass@localhost:8081")).isFalse();
+        assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("http://localhost?x=1")).isFalse();
         assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback("")).isFalse();
         assertThat(PemeriksaIntegrasiProduksi.httpNonLoopback(null)).isFalse();
     }
