@@ -1,5 +1,6 @@
 package com.asqi.scholia_kantin_be.service.laporan;
 
+import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFCellStyle;
 import org.apache.poi.xssf.usermodel.XSSFColor;
@@ -256,6 +257,199 @@ class ExcelWriterTest {
             assertThat(sheet.getRow(6).getCell(2).getStringCellValue()).isEqualTo("Menu 1");
             assertThat(sheet.getRow(1005).getCell(2).getStringCellValue()).isEqualTo("Menu 1000");
             assertThat(sheet.getRow(1006)).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("#569: teks 71 karakter dibungkus (wrapText) dan baris meninggi, bukan dipotong di 45 karakter")
+    void teksPanjangDibungkusDanBarisMeninggi() throws Exception {
+        String nama = "Nasi Goreng Kampung Spesial dengan Telur Mata Sapi dan Acar Timun Segar";
+        String keterangan = "Hitungan: (Isi Saldo Online + Isi Saldo Tunai) - Pengembalian Saldo Siswa";
+        assertThat(nama).hasSize(71);
+        assertThat(keterangan).hasSize(73);
+
+        byte[] xlsx = writer.tulis(
+                "Penjualan",
+                "LAPORAN PENJUALAN",
+                "SMP NEGERI 1 SKOOLIA",
+                "Jl. Merdeka No. 1",
+                List.of("Dicetak pada: 21-12-2026 10:00"),
+                List.of("No", "Nama Menu", "Keterangan"),
+                List.of(List.of(1, nama, keterangan)),
+                null,
+                null
+        );
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            Sheet sheet = wb.getSheetAt(0);
+            Row data = sheet.getRow(6);
+            assertThat(data.getCell(2).getStringCellValue()).isEqualTo(nama);
+            assertThat(data.getCell(3).getStringCellValue()).isEqualTo(keterangan);
+            // wrapText aktif di sel data
+            assertThat(data.getCell(2).getCellStyle().getWrapText()).isTrue();
+            assertThat(data.getCell(3).getCellStyle().getWrapText()).isTrue();
+            // kolom dibatasi 45 karakter (maks) ...
+            assertThat(sheet.getColumnWidth(2) / 256).isEqualTo(45);
+            assertThat(sheet.getColumnWidth(3) / 256).isEqualTo(45);
+            // ... dan tinggi baris mengikuti jumlah baris hasil wrap (> 18pt)
+            assertThat(data.getHeightInPoints()).isGreaterThan(18f);
+        }
+    }
+
+    @Test
+    @DisplayName("#569: header 62 karakter → lebar kolom 45, tinggi header > 22pt")
+    void headerPanjangMeninggi() throws Exception {
+        String headerPanjang = "Keterangan Transaksi dan Sumber Dana Siswa Sekolah (Isi Saldo)";
+        assertThat(headerPanjang).hasSize(62);
+
+        byte[] xlsx = writer.tulis(
+                "Penjualan",
+                "LAPORAN PENJUALAN",
+                "SMP NEGERI 1 SKOOLIA",
+                "Jl. Merdeka No. 1",
+                List.of("Dicetak pada: 21-12-2026 10:00"),
+                List.of("No", headerPanjang),
+                List.of(List.of(1, "Isi Saldo")),
+                null,
+                null
+        );
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(sheet.getColumnWidth(2) / 256).isEqualTo(45);
+            Row header = sheet.getRow(5);
+            assertThat(header.getCell(2).getCellStyle().getWrapText()).isTrue();
+            assertThat(header.getHeightInPoints()).isGreaterThan(22f);
+        }
+    }
+
+    @Test
+    @DisplayName("#569: lebar kolom mengikuti isi (isi 30 karakter → lebar >= 32)")
+    void lebarKolomMengikutiIsi() throws Exception {
+        String isi = "x".repeat(30);
+
+        byte[] xlsx = writer.tulis(
+                "Penjualan",
+                "LAPORAN PENJUALAN",
+                "SMP NEGERI 1 SKOOLIA",
+                "Jl. Merdeka No. 1",
+                List.of("Dicetak pada: 21-12-2026 10:00"),
+                List.of("No", "Keterangan"),
+                List.of(List.of(1, isi)),
+                null,
+                null
+        );
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            Sheet sheet = wb.getSheetAt(0);
+            // isi 30 + 2 = 32 karakter
+            assertThat(sheet.getColumnWidth(2) / 256).isEqualTo(32);
+        }
+    }
+
+    @Test
+    @DisplayName("#569: baris merge (metadata & catatan kaki) meninggi agar teks panjang tidak terpotong")
+    void barisMergeMeninggi() throws Exception {
+        String meta = "Dicetak pada: 21-12-2026 10:00 | Periode: 01-12-2026 s/d 21-12-2026 | Petugas: Administrator Sekolah";
+        String catatan = "Catatan: angka pada kolom Keterangan dihitung dari mutasi saldo siswa pada periode laporan ini.";
+        assertThat(meta.length()).isGreaterThan(90);
+
+        byte[] xlsx = writer.tulis(
+                "Penjualan",
+                "LAPORAN PENJUALAN",
+                "SMP NEGERI 1 SKOOLIA",
+                "Jl. Merdeka No. 1",
+                List.of(meta),
+                List.of("No", "Nama Menu", "Keterangan"),
+                List.of(List.of(1, "Nasi Goreng", "Isi Saldo")),
+                null,
+                catatan
+        );
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            Sheet sheet = wb.getSheetAt(0);
+            Row barisMeta = sheet.getRow(4);
+            assertThat(barisMeta.getCell(1).getCellStyle().getWrapText()).isTrue();
+            // 3 kolom x min 11 = 33 karakter efektif; 100+ karakter -> beberapa baris
+            assertThat(barisMeta.getHeightInPoints()).isGreaterThan(16f);
+            Row barisCatatan = sheet.getRow(7);
+            assertThat(barisCatatan.getCell(1).getCellStyle().getWrapText()).isTrue();
+            assertThat(barisCatatan.getHeightInPoints()).isGreaterThan(16f);
+        }
+    }
+
+    @Test
+    @DisplayName("#569: tulisMengalir → lebar dari header (min 16), baris teks panjang meninggi")
+    void tulisMengalirLebarDariHeader() throws Exception {
+        String panjang = "Daftar Item: Nasi Goreng Kampung Spesial + Es Teh Manis + Pisang Goreng Keju";
+        assertThat(panjang.length()).isGreaterThan(70);
+
+        Iterable<List<Object>> baris = () -> new Iterator<>() {
+            private int i;
+
+            @Override
+            public boolean hasNext() {
+                return i < 2;
+            }
+
+            @Override
+            public List<Object> next() {
+                int n = ++i;
+                return List.of(n, n == 1 ? panjang : "Es Teh");
+            }
+        };
+
+        byte[] xlsx = writer.tulisMengalir(
+                "Riwayat",
+                "LAPORAN RIWAYAT",
+                "SMP NEGERI 1 SKOOLIA",
+                "Jl. Merdeka No. 1",
+                List.of("Dicetak pada: 21-12-2026 10:00"),
+                List.of("No", "Item"),
+                baris,
+                null,
+                null
+        );
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            Sheet sheet = wb.getSheetAt(0);
+            // header "No" (2+3) dan "Item" (4+3) di bawah minimum streaming 16
+            assertThat(sheet.getColumnWidth(1) / 256).isEqualTo(16);
+            assertThat(sheet.getColumnWidth(2) / 256).isEqualTo(16);
+            Row dataPanjang = sheet.getRow(6);
+            assertThat(dataPanjang.getCell(2).getStringCellValue()).isEqualTo(panjang);
+            assertThat(dataPanjang.getCell(2).getCellStyle().getWrapText()).isTrue();
+            assertThat(dataPanjang.getHeightInPoints()).isGreaterThan(18f);
+            // baris pendek tetap tinggi minimum
+            assertThat(sheet.getRow(7).getHeightInPoints()).isEqualTo(18f);
+        }
+    }
+
+    @Test
+    @DisplayName("#569: tulisBagian (Per Siswa) memakai lebar dari isi dan baris meninggi")
+    void tulisBagianLebarDanTinggi() throws Exception {
+        String panjang = "Hitungan: (Isi Saldo Online + Isi Saldo Tunai) - Pengembalian Saldo Siswa";
+        List<ExcelWriter.Bagian> bagian = List.of(
+                new ExcelWriter.Bagian(List.of("No", "Keterangan"),
+                        List.of(List.of(1, panjang), List.of(2, "Isi Saldo")))
+        );
+
+        byte[] xlsx = writer.tulisBagian(
+                "Per Siswa",
+                "LAPORAN PER SISWA",
+                "SMP NEGERI 1 SKOOLIA",
+                "Jl. Merdeka No. 1",
+                "Dicetak pada: 21-12-2026 10:00",
+                bagian
+        );
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(sheet.getColumnWidth(2) / 256).isEqualTo(45);
+            Row dataPanjang = sheet.getRow(6);
+            assertThat(dataPanjang.getCell(2).getStringCellValue()).isEqualTo(panjang);
+            assertThat(dataPanjang.getCell(2).getCellStyle().getWrapText()).isTrue();
+            assertThat(dataPanjang.getHeightInPoints()).isGreaterThan(18f);
         }
     }
 }

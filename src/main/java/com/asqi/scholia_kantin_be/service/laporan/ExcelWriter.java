@@ -55,6 +55,15 @@ public class ExcelWriter {
      */
     private static final int JENDELA_BARIS_STREAMING = 200;
 
+    /** Lebar kolom (satuan karakter Excel): minimum, minimum jalur streaming, maksimum. */
+    private static final int LEBAR_MIN = 11;
+    private static final int LEBAR_MIN_STREAMING = 16;
+    private static final int LEBAR_MAKS = 45;
+
+    /** Tinggi minimum baris data & header (pt). */
+    private static final float TINGGI_MIN_DATA = 18f;
+    private static final float TINGGI_MIN_HEADER = 22f;
+
     /**
      * Bangun workbook satu sheet standar dengan kop dan styling resmi.
      */
@@ -91,7 +100,7 @@ public class ExcelWriter {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = wb.createSheet(sanitasiNamaSheet(namaSheet));
             tulisIsi(wb, sheet, judulLaporan, namaSekolah, alamatSekolah, metadata, header,
-                    baris, barisTotal, catatanKaki);
+                    baris, barisTotal, catatanKaki, true);
             wb.write(out);
             return out.toByteArray();
         } catch (IOException e) {
@@ -124,12 +133,10 @@ public class ExcelWriter {
         SXSSFWorkbook wb = new SXSSFWorkbook(JENDELA_BARIS_STREAMING);
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             SXSSFSheet sheet = wb.createSheet(sanitasiNamaSheet(namaSheet));
-            // autoSizeColumn pada SXSSF hanya bekerja untuk kolom yang dilacak
-            // sebelum sel ditulis; pelacakan menyimpan lebar maksimum per kolom,
-            // bukan seluruh isi sel.
-            sheet.trackAllColumnsForAutoSizing();
+            // Lebar kolom dihitung dari header saja: baris bisa berupa iterable malas,
+            // jadi isinya tidak dipindai lebih dulu (#569).
             tulisIsi(wb, sheet, judulLaporan, namaSekolah, alamatSekolah, metadata, header,
-                    baris, barisTotal, catatanKaki);
+                    baris, barisTotal, catatanKaki, false);
             wb.write(out);
             return out.toByteArray();
         } catch (IOException e) {
@@ -151,7 +158,7 @@ public class ExcelWriter {
     private void tulisIsi(Workbook wb, Sheet sheet, String judulLaporan, String namaSekolah,
                           String alamatSekolah, List<String> metadata, List<String> header,
                           Iterable<List<Object>> baris, List<Object> barisTotal,
-                          String catatanKaki) {
+                          String catatanKaki, boolean dariIsi) {
 
         // Kolom A sebagai padding sisi kiri (lebar 3.0 karakter = ~768 twips)
         sheet.setColumnWidth(0, 3 * 256);
@@ -159,6 +166,18 @@ public class ExcelWriter {
         int startCol = 1; // Kolom B
         int jumlahKolom = (header != null && !header.isEmpty()) ? header.size() : 1;
         int endCol = Math.max(startCol, startCol + jumlahKolom - 1);
+
+        // Lebar kolom dihitung sendiri dari header + isi (#569). autoSizeColumn
+        // bergantung metrik font AWT dan dipotong 45 karakter tanpa wrap, sehingga
+        // teks panjang (Keterangan/Alasan/Daftar Item) terpotong di layar.
+        int[] lebarKolom = hitungLebarKolom(header, jumlahKolom, baris, dariIsi);
+        for (int c = 0; c < jumlahKolom; c++) {
+            sheet.setColumnWidth(startCol + c, lebarKolom[c] * 256);
+        }
+        int lebarGabungan = 0;
+        for (int c = 0; c < jumlahKolom; c++) {
+            lebarGabungan += lebarKolom[c];
+        }
 
         // Buat gaya sel
         XSSFCellStyle gayaJudul = buatGayaKop(wb, 16, true, RGB_NAVY, HorizontalAlignment.CENTER);
@@ -178,31 +197,34 @@ public class ExcelWriter {
         XSSFCellStyle gayaTotalKanan = buatGayaTotal(wb, HorizontalAlignment.RIGHT);
         XSSFCellStyle gayaCatatan = buatGayaKop(wb, 10, false, RGB_GRAY, HorizontalAlignment.LEFT);
 
-        // Baris 0: Judul Laporan (tinggi 26pt)
+        // Baris 0: Judul Laporan (tinggi mengikuti hasil wrap, min 26pt)
+        String teksJudul = judulLaporan != null ? judulLaporan.toUpperCase() : "LAPORAN KANTIN";
         Row r0 = sheet.createRow(0);
-        r0.setHeightInPoints(26f);
+        r0.setHeightInPoints(tinggiBaris(teksJudul, lebarGabungan, 16f, 26f));
         Cell c0 = r0.createCell(startCol);
-        c0.setCellValue(judulLaporan != null ? judulLaporan.toUpperCase() : "LAPORAN KANTIN");
+        c0.setCellValue(teksJudul);
         c0.setCellStyle(gayaJudul);
         if (endCol > startCol) {
             sheet.addMergedRegion(new CellRangeAddress(0, 0, startCol, endCol));
         }
 
-        // Baris 1: Nama Sekolah (tinggi 20pt)
+        // Baris 1: Nama Sekolah (tinggi mengikuti wrap, min 20pt)
+        String teksSekolah = namaSekolah != null ? namaSekolah.toUpperCase() : "SEKOLAH SKOOLIA";
         Row r1 = sheet.createRow(1);
-        r1.setHeightInPoints(20f);
+        r1.setHeightInPoints(tinggiBaris(teksSekolah, lebarGabungan, 13f, 20f));
         Cell c1 = r1.createCell(startCol);
-        c1.setCellValue(namaSekolah != null ? namaSekolah.toUpperCase() : "SEKOLAH SKOOLIA");
+        c1.setCellValue(teksSekolah);
         c1.setCellStyle(gayaSekolah);
         if (endCol > startCol) {
             sheet.addMergedRegion(new CellRangeAddress(1, 1, startCol, endCol));
         }
 
-        // Baris 2: Alamat Sekolah (tinggi 16pt)
+        // Baris 2: Alamat Sekolah (tinggi mengikuti wrap, min 16pt)
+        String teksAlamat = alamatSekolah != null ? alamatSekolah : "Jl. Merdeka No. 1, Lingkungan Pendidikan SKOOLIA";
         Row r2 = sheet.createRow(2);
-        r2.setHeightInPoints(16f);
+        r2.setHeightInPoints(tinggiBaris(teksAlamat, lebarGabungan, 10f, 16f));
         Cell c2 = r2.createCell(startCol);
-        c2.setCellValue(alamatSekolah != null ? alamatSekolah : "Jl. Merdeka No. 1, Lingkungan Pendidikan SKOOLIA");
+        c2.setCellValue(teksAlamat);
         c2.setCellStyle(gayaAlamat);
         if (endCol > startCol) {
             sheet.addMergedRegion(new CellRangeAddress(2, 2, startCol, endCol));
@@ -219,7 +241,8 @@ public class ExcelWriter {
         int r = 4;
         for (String teksMeta : daftarMeta) {
             Row barisMeta = sheet.createRow(r++);
-            barisMeta.setHeightInPoints(16f);
+            // Baris merge tidak di-auto-fit Excel: tinggi dihitung dari hasil wrap.
+            barisMeta.setHeightInPoints(tinggiBaris(teksMeta, lebarGabungan, 10f, 16f));
             Cell cellMeta = barisMeta.createCell(startCol);
             isiSel(cellMeta, teksMeta);
             cellMeta.setCellStyle(gayaMeta);
@@ -229,15 +252,19 @@ public class ExcelWriter {
             }
         }
 
-        // Header Kolom Tabel (tinggi 22pt)
+        // Header Kolom Tabel (tinggi mengikuti wrap, min 22pt)
         if (header != null && !header.isEmpty()) {
             Row row = sheet.createRow(r++);
-            row.setHeightInPoints(22f);
+            float tinggiHeader = TINGGI_MIN_HEADER;
             for (int c = 0; c < header.size(); c++) {
                 Cell cell = row.createCell(startCol + c);
                 cell.setCellValue(header.get(c));
                 cell.setCellStyle(gayaHeader);
+                // Teks header tebal: beri slack 1 karakter agar tidak terpotong.
+                tinggiHeader = Math.max(tinggiHeader,
+                        tinggiBaris(header.get(c), lebarKolom[c] - 1, 10f, TINGGI_MIN_HEADER));
             }
+            row.setHeightInPoints(tinggiHeader);
         }
 
         // Baris 6+: Data baris dengan zebra striping
@@ -245,14 +272,18 @@ public class ExcelWriter {
             int i = 0;
             for (List<Object> data : baris) {
                 Row row = sheet.createRow(r++);
-                row.setHeightInPoints(18f);
                 boolean isZebra = (i % 2 == 1);
                 i++;
+                float tinggiBarisData = TINGGI_MIN_DATA;
 
                 for (int c = 0; c < data.size(); c++) {
                     Cell cell = row.createCell(startCol + c);
                     Object val = data.get(c);
                     isiSel(cell, val);
+                    if (c < lebarKolom.length) {
+                        tinggiBarisData = Math.max(tinggiBarisData,
+                                tinggiBaris(teksNilai(val), lebarKolom[c], 11f, TINGGI_MIN_DATA));
+                    }
 
                     HorizontalAlignment align = tentukanAlignment(c < header.size() ? header.get(c) : "", val);
                     if (isZebra) {
@@ -265,29 +296,35 @@ public class ExcelWriter {
                         else cell.setCellStyle(gayaDataPutihKiri);
                     }
                 }
+                row.setHeightInPoints(tinggiBarisData);
             }
         }
 
         // Baris total: latar #22559B, teks putih tebal.
         if (barisTotal != null && !barisTotal.isEmpty()) {
             Row row = sheet.createRow(r++);
-            row.setHeightInPoints(20f);
+            float tinggiTotal = 20f;
             for (int c = 0; c < barisTotal.size(); c++) {
                 Cell cell = row.createCell(startCol + c);
                 Object val = barisTotal.get(c);
                 isiSel(cell, val);
+                if (c < lebarKolom.length) {
+                    tinggiTotal = Math.max(tinggiTotal,
+                            tinggiBaris(teksNilai(val), lebarKolom[c], 10f, 20f));
+                }
                 String namaKolom = (header != null && c < header.size()) ? header.get(c) : "";
                 HorizontalAlignment align = tentukanAlignment(namaKolom, val);
                 if (align == HorizontalAlignment.RIGHT) cell.setCellStyle(gayaTotalKanan);
                 else if (align == HorizontalAlignment.CENTER) cell.setCellStyle(gayaTotalTengah);
                 else cell.setCellStyle(gayaTotalKiri);
             }
+            row.setHeightInPoints(tinggiTotal);
         }
 
         // Catatan kaki: satu baris setelah data/total.
         if (catatanKaki != null && !catatanKaki.isBlank()) {
             Row row = sheet.createRow(r++);
-            row.setHeightInPoints(16f);
+            row.setHeightInPoints(tinggiBaris(catatanKaki, lebarGabungan, 10f, 16f));
             Cell cell = row.createCell(startCol);
             isiSel(cell, catatanKaki);
             cell.setCellStyle(gayaCatatan);
@@ -297,13 +334,6 @@ public class ExcelWriter {
             }
         }
 
-        // Auto-width kolom B sampai selesai
-        for (int c = 0; c < jumlahKolom; c++) {
-            int colIdx = startCol + c;
-            sheet.autoSizeColumn(colIdx);
-            int lebar = Math.min(Math.max(sheet.getColumnWidth(colIdx) + 768, 11 * 256), 45 * 256);
-            sheet.setColumnWidth(colIdx, lebar);
-        }
     }
 
     /**
@@ -338,6 +368,16 @@ public class ExcelWriter {
             }
             int endCol = Math.max(startCol, startCol + kolomMaks - 1);
 
+            // Lebar kolom dari header + seluruh isi semua bagian (#569).
+            int[] lebarKolom = hitungLebarBagian(bagian, kolomMaks);
+            for (int c = 0; c < kolomMaks; c++) {
+                sheet.setColumnWidth(startCol + c, lebarKolom[c] * 256);
+            }
+            int lebarGabungan = 0;
+            for (int c = 0; c < kolomMaks; c++) {
+                lebarGabungan += lebarKolom[c];
+            }
+
             XSSFCellStyle gayaJudul = buatGayaKop(wb, 16, true, RGB_NAVY, HorizontalAlignment.CENTER);
             XSSFCellStyle gayaSekolah = buatGayaKop(wb, 13, true, RGB_NAVY, HorizontalAlignment.CENTER);
             XSSFCellStyle gayaAlamat = buatGayaKop(wb, 10, false, RGB_GRAY, HorizontalAlignment.CENTER);
@@ -351,35 +391,39 @@ public class ExcelWriter {
             XSSFCellStyle gayaDataZebraTengah = buatGayaData(wb, true, HorizontalAlignment.CENTER);
             XSSFCellStyle gayaDataZebraKanan = buatGayaData(wb, true, HorizontalAlignment.RIGHT);
 
-            // Kop 3 Baris
+            // Kop 3 Baris (tinggi mengikuti hasil wrap)
+            String teksJudul = judulLaporan != null ? judulLaporan.toUpperCase() : "LAPORAN KANTIN";
             Row r0 = sheet.createRow(0);
-            r0.setHeightInPoints(26f);
+            r0.setHeightInPoints(tinggiBaris(teksJudul, lebarGabungan, 16f, 26f));
             Cell c0 = r0.createCell(startCol);
-            c0.setCellValue(judulLaporan != null ? judulLaporan.toUpperCase() : "LAPORAN KANTIN");
+            c0.setCellValue(teksJudul);
             c0.setCellStyle(gayaJudul);
             if (endCol > startCol) sheet.addMergedRegion(new CellRangeAddress(0, 0, startCol, endCol));
 
+            String teksSekolah = namaSekolah != null ? namaSekolah.toUpperCase() : "SEKOLAH SKOOLIA";
             Row r1 = sheet.createRow(1);
-            r1.setHeightInPoints(20f);
+            r1.setHeightInPoints(tinggiBaris(teksSekolah, lebarGabungan, 13f, 20f));
             Cell c1 = r1.createCell(startCol);
-            c1.setCellValue(namaSekolah != null ? namaSekolah.toUpperCase() : "SEKOLAH SKOOLIA");
+            c1.setCellValue(teksSekolah);
             c1.setCellStyle(gayaSekolah);
             if (endCol > startCol) sheet.addMergedRegion(new CellRangeAddress(1, 1, startCol, endCol));
 
+            String teksAlamat = alamatSekolah != null ? alamatSekolah : "Jl. Merdeka No. 1, Lingkungan Pendidikan SKOOLIA";
             Row r2 = sheet.createRow(2);
-            r2.setHeightInPoints(16f);
+            r2.setHeightInPoints(tinggiBaris(teksAlamat, lebarGabungan, 10f, 16f));
             Cell c2 = r2.createCell(startCol);
-            c2.setCellValue(alamatSekolah != null ? alamatSekolah : "Jl. Merdeka No. 1, Lingkungan Pendidikan SKOOLIA");
+            c2.setCellValue(teksAlamat);
             c2.setCellStyle(gayaAlamat);
             if (endCol > startCol) sheet.addMergedRegion(new CellRangeAddress(2, 2, startCol, endCol));
 
             Row r3 = sheet.createRow(3);
             r3.setHeightInPoints(4f);
 
+            String teksMeta = metadataTeks != null ? metadataTeks : "Dicetak pada: " + java.time.LocalDate.now();
             Row r4 = sheet.createRow(4);
-            r4.setHeightInPoints(16f);
+            r4.setHeightInPoints(tinggiBaris(teksMeta, lebarGabungan, 10f, 16f));
             Cell c4 = r4.createCell(startCol);
-            c4.setCellValue(metadataTeks != null ? metadataTeks : "Dicetak pada: " + java.time.LocalDate.now());
+            c4.setCellValue(teksMeta);
             c4.setCellStyle(gayaMeta);
             if (endCol > startCol) sheet.addMergedRegion(new CellRangeAddress(4, 4, startCol, endCol));
 
@@ -388,24 +432,33 @@ public class ExcelWriter {
                 for (Bagian b : bagian) {
                     if (b.header() != null && !b.header().isEmpty()) {
                         Row row = sheet.createRow(r++);
-                        row.setHeightInPoints(22f);
+                        float tinggiHeader = TINGGI_MIN_HEADER;
                         for (int c = 0; c < b.header().size(); c++) {
                             Cell cell = row.createCell(startCol + c);
                             cell.setCellValue(b.header().get(c));
                             cell.setCellStyle(gayaHeader);
+                            if (c < lebarKolom.length) {
+                                tinggiHeader = Math.max(tinggiHeader,
+                                        tinggiBaris(b.header().get(c), lebarKolom[c] - 1, 10f, TINGGI_MIN_HEADER));
+                            }
                         }
+                        row.setHeightInPoints(tinggiHeader);
                     }
                     if (b.baris() != null) {
                         for (int i = 0; i < b.baris().size(); i++) {
                             List<Object> data = b.baris().get(i);
                             Row row = sheet.createRow(r++);
-                            row.setHeightInPoints(18f);
                             boolean isZebra = (i % 2 == 1);
+                            float tinggiBarisData = TINGGI_MIN_DATA;
 
                             for (int c = 0; c < data.size(); c++) {
                                 Cell cell = row.createCell(startCol + c);
                                 Object val = data.get(c);
                                 isiSel(cell, val);
+                                if (c < lebarKolom.length) {
+                                    tinggiBarisData = Math.max(tinggiBarisData,
+                                            tinggiBaris(teksNilai(val), lebarKolom[c], 11f, TINGGI_MIN_DATA));
+                                }
 
                                 String headerName = (b.header() != null && c < b.header().size()) ? b.header().get(c) : "";
                                 HorizontalAlignment align = tentukanAlignment(headerName, val);
@@ -419,17 +472,11 @@ public class ExcelWriter {
                                     else cell.setCellStyle(gayaDataPutihKiri);
                                 }
                             }
+                            row.setHeightInPoints(tinggiBarisData);
                         }
                     }
                     r++; // Baris pemisah antar bagian
                 }
-            }
-
-            for (int c = 0; c < kolomMaks; c++) {
-                int colIdx = startCol + c;
-                sheet.autoSizeColumn(colIdx);
-                int lebar = Math.min(Math.max(sheet.getColumnWidth(colIdx) + 768, 11 * 256), 45 * 256);
-                sheet.setColumnWidth(colIdx, lebar);
             }
 
             wb.write(out);
@@ -508,6 +555,9 @@ public class ExcelWriter {
         style.setFont(font);
         style.setAlignment(align);
         style.setVerticalAlignment(VerticalAlignment.CENTER);
+        // Kop/metadata/catatan kaki berada di sel merge: Excel tidak auto-fit
+        // baris merged, jadi teks harus dibungkus dan tinggi baris dihitung (#569).
+        style.setWrapText(true);
         return style;
     }
 
@@ -545,6 +595,7 @@ public class ExcelWriter {
         style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
         style.setAlignment(align);
         style.setVerticalAlignment(VerticalAlignment.CENTER);
+        style.setWrapText(true);
         style.setBorderTop(BorderStyle.THIN);
         style.setBorderBottom(BorderStyle.THIN);
         style.setBorderLeft(BorderStyle.THIN);
@@ -566,12 +617,114 @@ public class ExcelWriter {
 
         style.setAlignment(align);
         style.setVerticalAlignment(VerticalAlignment.CENTER);
+        // Teks panjang (Keterangan/Alasan/Daftar Item) dibungkus, bukan dipotong (#569).
+        style.setWrapText(true);
 
         style.setBorderTop(BorderStyle.THIN);
         style.setBorderBottom(BorderStyle.THIN);
         style.setBorderLeft(BorderStyle.THIN);
         style.setBorderRight(BorderStyle.THIN);
         return style;
+    }
+
+    /** Teks sel untuk perhitungan lebar/tinggi (null -> kosong). */
+    private static String teksNilai(Object nilai) {
+        if (nilai == null) {
+            return "";
+        }
+        return nilai instanceof String s ? s : String.valueOf(nilai);
+    }
+
+    /** Panjang teks terpanjang dalam satu sel (baris baru dihitung terpisah). */
+    private static int panjangTeks(String teks) {
+        if (teks == null || teks.isEmpty()) {
+            return 0;
+        }
+        int maks = 0;
+        for (String seg : teks.split("\n", -1)) {
+            maks = Math.max(maks, seg.length());
+        }
+        return maks;
+    }
+
+    /**
+     * Lebar kolom (satuan karakter Excel) dari header + seluruh isi baris.
+     *
+     * <p>Rumus: {@code clamp(max(header + 3, isi + 2), 11, 45)}. Untuk jalur
+     * streaming ({@code dariIsi=false}) baris bisa berupa iterable malas yang belum
+     * boleh dipindai, jadi lebar hanya dari header dengan minimum 16 (#569).
+     */
+    static int[] hitungLebarKolom(List<String> header, int jumlahKolom,
+                                  Iterable<List<Object>> baris, boolean dariIsi) {
+        int[] maks = new int[jumlahKolom];
+        for (int c = 0; c < jumlahKolom; c++) {
+            String h = (header != null && c < header.size()) ? header.get(c) : null;
+            maks[c] = h == null ? 0 : panjangTeks(h) + 3;
+        }
+        if (dariIsi && baris != null) {
+            for (List<Object> row : baris) {
+                if (row == null) {
+                    continue;
+                }
+                for (int c = 0; c < jumlahKolom && c < row.size(); c++) {
+                    maks[c] = Math.max(maks[c], panjangTeks(teksNilai(row.get(c))) + 2);
+                }
+            }
+        }
+        int min = dariIsi ? LEBAR_MIN : LEBAR_MIN_STREAMING;
+        int[] lebar = new int[jumlahKolom];
+        for (int c = 0; c < jumlahKolom; c++) {
+            lebar[c] = Math.min(LEBAR_MAKS, Math.max(min, maks[c]));
+        }
+        return lebar;
+    }
+
+    /** Lebar kolom untuk laporan multi-bagian: header + isi semua bagian. */
+    private static int[] hitungLebarBagian(List<Bagian> bagian, int kolomMaks) {
+        int[] maks = new int[kolomMaks];
+        if (bagian != null) {
+            for (Bagian b : bagian) {
+                if (b.header() != null) {
+                    for (int c = 0; c < kolomMaks && c < b.header().size(); c++) {
+                        maks[c] = Math.max(maks[c], panjangTeks(b.header().get(c)) + 3);
+                    }
+                }
+                if (b.baris() != null) {
+                    for (List<Object> row : b.baris()) {
+                        if (row == null) {
+                            continue;
+                        }
+                        for (int c = 0; c < kolomMaks && c < row.size(); c++) {
+                            maks[c] = Math.max(maks[c], panjangTeks(teksNilai(row.get(c))) + 2);
+                        }
+                    }
+                }
+            }
+        }
+        int[] lebar = new int[kolomMaks];
+        for (int c = 0; c < kolomMaks; c++) {
+            lebar[c] = Math.min(LEBAR_MAKS, Math.max(LEBAR_MIN, maks[c]));
+        }
+        return lebar;
+    }
+
+    /**
+     * Tinggi baris (pt) agar seluruh teks yang dibungkus terlihat.
+     *
+     * <p>{@code ceil(panjang / (lebar - 1)) * (ukuranFont * 1.35) + 3}, minimum
+     * {@code tinggiMin}. Wajib untuk baris merge (kop, metadata, catatan kaki)
+     * karena Excel tidak menyesuaikan tinggi baris merged otomatis (#569).
+     */
+    static float tinggiBaris(String teks, int lebarEfektif, float ukuranFont, float tinggiMin) {
+        if (teks == null || teks.isEmpty()) {
+            return tinggiMin;
+        }
+        int lebar = Math.max(1, lebarEfektif - 1);
+        int jumlahBaris = 0;
+        for (String seg : teks.split("\n", -1)) {
+            jumlahBaris += Math.max(1, (int) Math.ceil(seg.length() / (double) lebar));
+        }
+        return Math.max(tinggiMin, jumlahBaris * (ukuranFont * 1.35f) + 3f);
     }
 
     /** Buang karakter yang dilarang di nama sheet Excel ([:\\/?*\[\]]). */
