@@ -55,9 +55,8 @@ public class ExcelWriter {
      */
     private static final int JENDELA_BARIS_STREAMING = 200;
 
-    /** Lebar kolom (satuan karakter Excel): minimum, minimum jalur streaming, maksimum. */
+    /** Lebar kolom (satuan karakter Excel): minimum dan maksimum. */
     private static final int LEBAR_MIN = 11;
-    private static final int LEBAR_MIN_STREAMING = 16;
     private static final int LEBAR_MAKS = 45;
 
     /** Tinggi minimum baris data & header (pt). */
@@ -100,7 +99,7 @@ public class ExcelWriter {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = wb.createSheet(sanitasiNamaSheet(namaSheet));
             tulisIsi(wb, sheet, judulLaporan, namaSekolah, alamatSekolah, metadata, header,
-                    baris, barisTotal, catatanKaki, true);
+                    baris, barisTotal, catatanKaki, false);
             wb.write(out);
             return out.toByteArray();
         } catch (IOException e) {
@@ -133,10 +132,11 @@ public class ExcelWriter {
         SXSSFWorkbook wb = new SXSSFWorkbook(JENDELA_BARIS_STREAMING);
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             SXSSFSheet sheet = wb.createSheet(sanitasiNamaSheet(namaSheet));
-            // Lebar kolom dihitung dari header saja: baris bisa berupa iterable malas,
-            // jadi isinya tidak dipindai lebih dulu (#569).
+            // Lebar kolom streaming dilacak dari header + isi selama satu lintasan
+            // tulis (baris bisa iterable malas satu kali pakai), lalu ditetapkan
+            // setelah semua baris ditulis (#571).
             tulisIsi(wb, sheet, judulLaporan, namaSekolah, alamatSekolah, metadata, header,
-                    baris, barisTotal, catatanKaki, false);
+                    baris, barisTotal, catatanKaki, true);
             wb.write(out);
             return out.toByteArray();
         } catch (IOException e) {
@@ -154,11 +154,16 @@ public class ExcelWriter {
      *
      * <p>Gaya sel dibuat dari {@code wb}, jadi satu set gaya dipakai ulang untuk
      * seluruh baris — penting agar jumlah style tidak meledak di berkas besar.
+     *
+     * @param streaming {@code true} untuk jalur {@link SXSSFWorkbook}: baris datang
+     *                  malas (satu lintasan) sehingga lebar kolom dilacak saat menulis
+     *                  lalu ditetapkan di akhir; {@code false} untuk jalur
+     *                  {@link XSSFWorkbook} yang isinya sudah di memori dan diukur di muka
      */
     private void tulisIsi(Workbook wb, Sheet sheet, String judulLaporan, String namaSekolah,
                           String alamatSekolah, List<String> metadata, List<String> header,
                           Iterable<List<Object>> baris, List<Object> barisTotal,
-                          String catatanKaki, boolean dariIsi) {
+                          String catatanKaki, boolean streaming) {
 
         // Kolom A sebagai padding sisi kiri (lebar 3.0 karakter = ~768 twips)
         sheet.setColumnWidth(0, 3 * 256);
@@ -170,10 +175,22 @@ public class ExcelWriter {
         // Lebar kolom dihitung sendiri dari header + isi (#569). autoSizeColumn
         // bergantung metrik font AWT dan dipotong 45 karakter tanpa wrap, sehingga
         // teks panjang (Keterangan/Alasan/Daftar Item) terpotong di layar.
-        int[] lebarKolom = hitungLebarKolom(header, jumlahKolom, baris, dariIsi);
-        for (int c = 0; c < jumlahKolom; c++) {
-            sheet.setColumnWidth(startCol + c, lebarKolom[c] * 256);
+        // Jalur streaming (#571): header dipakai sebagai lebar awal, lalu maks tiap
+        // kolom diperbarui saat baris ditulis (satu lintasan) dan lebar final
+        // ditetapkan di akhir — jadi iterable satu kali pakai tetap aman.
+        int[] maksKolom = maksHeader(header, jumlahKolom);
+        int[] lebarKolom = streaming
+                ? lebarDariMaks(maksKolom)
+                : hitungLebarKolom(header, jumlahKolom, baris);
+        if (!streaming) {
+            for (int c = 0; c < jumlahKolom; c++) {
+                sheet.setColumnWidth(startCol + c, lebarKolom[c] * 256);
+            }
         }
+        // Perkiraan lebar sel gabungan (B..endCol). Di jalur streaming angka ini
+        // berbasis header (lebar final baru diketahui setelah semua baris ditulis),
+        // jadi tinggi baris merge (kop/metadata/catatan kaki) sengaja dihitung
+        // konservatif: bisa lebih tinggi dari perlu, tidak pernah terpotong.
         int lebarGabungan = 0;
         for (int c = 0; c < jumlahKolom; c++) {
             lebarGabungan += lebarKolom[c];
@@ -280,9 +297,13 @@ public class ExcelWriter {
                     Cell cell = row.createCell(startCol + c);
                     Object val = data.get(c);
                     isiSel(cell, val);
+                    String teksSel = teksNilai(val);
                     if (c < lebarKolom.length) {
+                        if (streaming) {
+                            lebarKolom[c] = perbaruiLebarStreaming(maksKolom, c, teksSel);
+                        }
                         tinggiBarisData = Math.max(tinggiBarisData,
-                                tinggiBaris(teksNilai(val), lebarKolom[c], 11f, TINGGI_MIN_DATA));
+                                tinggiBaris(teksSel, lebarKolom[c], 11f, TINGGI_MIN_DATA));
                     }
 
                     HorizontalAlignment align = tentukanAlignment(c < header.size() ? header.get(c) : "", val);
@@ -308,9 +329,13 @@ public class ExcelWriter {
                 Cell cell = row.createCell(startCol + c);
                 Object val = barisTotal.get(c);
                 isiSel(cell, val);
+                String teksSel = teksNilai(val);
                 if (c < lebarKolom.length) {
+                    if (streaming) {
+                        lebarKolom[c] = perbaruiLebarStreaming(maksKolom, c, teksSel);
+                    }
                     tinggiTotal = Math.max(tinggiTotal,
-                            tinggiBaris(teksNilai(val), lebarKolom[c], 10f, 20f));
+                            tinggiBaris(teksSel, lebarKolom[c], 10f, 20f));
                 }
                 String namaKolom = (header != null && c < header.size()) ? header.get(c) : "";
                 HorizontalAlignment align = tentukanAlignment(namaKolom, val);
@@ -334,6 +359,12 @@ public class ExcelWriter {
             }
         }
 
+        // Streaming: lebar final ditetapkan setelah seluruh baris dibaca (#571).
+        if (streaming) {
+            for (int c = 0; c < jumlahKolom; c++) {
+                sheet.setColumnWidth(startCol + c, lebarKolom[c] * 256);
+            }
+        }
     }
 
     /**
@@ -650,18 +681,12 @@ public class ExcelWriter {
     /**
      * Lebar kolom (satuan karakter Excel) dari header + seluruh isi baris.
      *
-     * <p>Rumus: {@code clamp(max(header + 3, isi + 2), 11, 45)}. Untuk jalur
-     * streaming ({@code dariIsi=false}) baris bisa berupa iterable malas yang belum
-     * boleh dipindai, jadi lebar hanya dari header dengan minimum 16 (#569).
+     * <p>Rumus: {@code clamp(max(header + 3, isi + 2), 11, 45)} (#569).
      */
     static int[] hitungLebarKolom(List<String> header, int jumlahKolom,
-                                  Iterable<List<Object>> baris, boolean dariIsi) {
-        int[] maks = new int[jumlahKolom];
-        for (int c = 0; c < jumlahKolom; c++) {
-            String h = (header != null && c < header.size()) ? header.get(c) : null;
-            maks[c] = h == null ? 0 : panjangTeks(h) + 3;
-        }
-        if (dariIsi && baris != null) {
+                                  Iterable<List<Object>> baris) {
+        int[] maks = maksHeader(header, jumlahKolom);
+        if (baris != null) {
             for (List<Object> row : baris) {
                 if (row == null) {
                     continue;
@@ -671,12 +696,41 @@ public class ExcelWriter {
                 }
             }
         }
-        int min = dariIsi ? LEBAR_MIN : LEBAR_MIN_STREAMING;
-        int[] lebar = new int[jumlahKolom];
+        return lebarDariMaks(maks);
+    }
+
+    /** Maks panjang teks per kolom dari header (header + 3 karakter). */
+    private static int[] maksHeader(List<String> header, int jumlahKolom) {
+        int[] maks = new int[jumlahKolom];
         for (int c = 0; c < jumlahKolom; c++) {
-            lebar[c] = Math.min(LEBAR_MAKS, Math.max(min, maks[c]));
+            String h = (header != null && c < header.size()) ? header.get(c) : null;
+            maks[c] = h == null ? 0 : panjangTeks(h) + 3;
+        }
+        return maks;
+    }
+
+    /**
+     * Perbarui maks panjang teks satu kolom saat baris streaming ditulis dan
+     * kembalikan lebar kolom ter-clamp-nya (#571). Dipanggil dalam lintasan tulis
+     * yang sama, jadi iterable satu kali pakai tidak dibaca dua kali.
+     */
+    private static int perbaruiLebarStreaming(int[] maks, int kolom, String teks) {
+        maks[kolom] = Math.max(maks[kolom], panjangTeks(teks) + 2);
+        return lebarKolomDari(maks[kolom]);
+    }
+
+    /** Ubah maks panjang teks per kolom menjadi lebar kolom (clamp 11..45). */
+    private static int[] lebarDariMaks(int[] maks) {
+        int[] lebar = new int[maks.length];
+        for (int c = 0; c < maks.length; c++) {
+            lebar[c] = lebarKolomDari(maks[c]);
         }
         return lebar;
+    }
+
+    /** Lebar kolom ter-clamp (satuan karakter Excel) dari maks panjang teks. */
+    private static int lebarKolomDari(int maks) {
+        return Math.min(LEBAR_MAKS, Math.max(LEBAR_MIN, maks));
     }
 
     /** Lebar kolom untuk laporan multi-bagian: header + isi semua bagian. */

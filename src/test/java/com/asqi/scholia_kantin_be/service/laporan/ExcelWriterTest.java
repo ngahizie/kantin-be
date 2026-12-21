@@ -379,11 +379,12 @@ class ExcelWriterTest {
     }
 
     @Test
-    @DisplayName("#569: tulisMengalir → lebar dari header (min 16), baris teks panjang meninggi")
-    void tulisMengalirLebarDariHeader() throws Exception {
+    @DisplayName("#571: tulisMengalir → lebar dari header + isi (satu lintasan), baris teks panjang meninggi")
+    void tulisMengalirLebarMengikutiIsi() throws Exception {
         String panjang = "Daftar Item: Nasi Goreng Kampung Spesial + Es Teh Manis + Pisang Goreng Keju";
         assertThat(panjang.length()).isGreaterThan(70);
 
+        // Iterable satu kali pakai: harus tetap terbaca seluruhnya dalam satu pass.
         Iterable<List<Object>> baris = () -> new Iterator<>() {
             private int i;
 
@@ -413,15 +414,94 @@ class ExcelWriterTest {
 
         try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
             Sheet sheet = wb.getSheetAt(0);
-            // header "No" (2+3) dan "Item" (4+3) di bawah minimum streaming 16
-            assertThat(sheet.getColumnWidth(1) / 256).isEqualTo(16);
-            assertThat(sheet.getColumnWidth(2) / 256).isEqualTo(16);
+            // Kolom "No" (header 2+3) klamp minimum 11; "Item" ikut isi terpanjang → 45 (#571).
+            assertThat(sheet.getColumnWidth(1) / 256).isEqualTo(11);
+            assertThat(sheet.getColumnWidth(2) / 256).isEqualTo(45);
             Row dataPanjang = sheet.getRow(6);
             assertThat(dataPanjang.getCell(2).getStringCellValue()).isEqualTo(panjang);
             assertThat(dataPanjang.getCell(2).getCellStyle().getWrapText()).isTrue();
             assertThat(dataPanjang.getHeightInPoints()).isGreaterThan(18f);
             // baris pendek tetap tinggi minimum
-            assertThat(sheet.getRow(7).getHeightInPoints()).isEqualTo(18f);
+            Row dataPendek = sheet.getRow(7);
+            assertThat(dataPendek.getCell(2).getStringCellValue()).isEqualTo("Es Teh");
+            assertThat(dataPendek.getHeightInPoints()).isEqualTo(18f);
+        }
+    }
+
+    @Test
+    @DisplayName("#571: tulisMengalir → lebar kolom mengikuti data yang datang belakangan, tanpa dua kali baca")
+    void tulisMengalirLebarMengikutiIsiTerlambat() throws Exception {
+        String panjang = "Keterangan sangat panjang " + "x".repeat(60);
+        Iterable<List<Object>> baris = () -> new Iterator<>() {
+            private int i;
+
+            @Override
+            public boolean hasNext() {
+                return i < 3;
+            }
+
+            @Override
+            public List<Object> next() {
+                i++;
+                return switch (i) {
+                    case 1 -> List.of(1, "pendek");
+                    case 2 -> List.of(2, "sedang-sedang saja");
+                    default -> List.of(3, panjang);
+                };
+            }
+        };
+
+        byte[] xlsx = writer.tulisMengalir(
+                "Riwayat", "LAPORAN RIWAYAT", "SMP NEGERI 1 SKOOLIA", "Jl. Merdeka No. 1",
+                List.of("Dicetak pada: 21-12-2026 10:00"), List.of("No", "Keterangan"),
+                baris, null, null);
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            Sheet sheet = wb.getSheetAt(0);
+            assertThat(sheet.getColumnWidth(2) / 256).isEqualTo(45);
+            assertThat(sheet.getRow(6).getHeightInPoints()).isEqualTo(18f);
+            assertThat(sheet.getRow(8).getHeightInPoints()).isGreaterThan(18f);
+        }
+    }
+
+    @Test
+    @DisplayName("#571: tulisMengalir → data panjang setelah jendela flush SXSSF (>200 baris) tetap melebarkan kolom")
+    void tulisMengalirLebarMengikutiIsiSetelahJendelaSXSSF() throws Exception {
+        int total = 300; // > JENDELA_BARIS_STREAMING (200) → baris awal sudah di-flush
+        String panjang = "Keterangan sangat panjang " + "y".repeat(60);
+        AtomicInteger dikirim = new AtomicInteger();
+        Iterable<List<Object>> baris = () -> new Iterator<>() {
+            private int i;
+
+            @Override
+            public boolean hasNext() {
+                return i < total;
+            }
+
+            @Override
+            public List<Object> next() {
+                int n = ++i;
+                dikirim.incrementAndGet();
+                return List.of(n, n == total ? panjang : "pendek");
+            }
+        };
+
+        byte[] xlsx = writer.tulisMengalir(
+                "Riwayat", "LAPORAN RIWAYAT", "SMP NEGERI 1 SKOOLIA", "Jl. Merdeka No. 1",
+                List.of("Dicetak pada: 21-12-2026 10:00"), List.of("No", "Keterangan"),
+                baris, null, null);
+
+        assertThat(dikirim).hasValue(total);
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            Sheet sheet = wb.getSheetAt(0);
+            // Teks panjang ada di baris ke-300 (setelah flush) → kolom tetap ikut melebar.
+            assertThat(sheet.getColumnWidth(2) / 256).isEqualTo(45);
+            // Baris awal yang sudah di-flush tidak ikut membengkak.
+            assertThat(sheet.getRow(6).getHeightInPoints()).isEqualTo(18f);
+            // Baris terakhir (data ke-300 → sheet row 305) meninggi karena teks dibungkus.
+            Row terakhir = sheet.getRow(5 + total);
+            assertThat(terakhir.getCell(2).getStringCellValue()).isEqualTo(panjang);
+            assertThat(terakhir.getHeightInPoints()).isGreaterThan(18f);
         }
     }
 
