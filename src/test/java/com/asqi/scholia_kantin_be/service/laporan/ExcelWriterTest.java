@@ -465,6 +465,47 @@ class ExcelWriterTest {
     }
 
     @Test
+    @DisplayName("#571: tulisMengalir → data panjang setelah jendela flush SXSSF (>200 baris) tetap melebarkan kolom")
+    void tulisMengalirLebarMengikutiIsiSetelahJendelaSXSSF() throws Exception {
+        int total = 300; // > JENDELA_BARIS_STREAMING (200) → baris awal sudah di-flush
+        String panjang = "Keterangan sangat panjang " + "y".repeat(60);
+        AtomicInteger dikirim = new AtomicInteger();
+        Iterable<List<Object>> baris = () -> new Iterator<>() {
+            private int i;
+
+            @Override
+            public boolean hasNext() {
+                return i < total;
+            }
+
+            @Override
+            public List<Object> next() {
+                int n = ++i;
+                dikirim.incrementAndGet();
+                return List.of(n, n == total ? panjang : "pendek");
+            }
+        };
+
+        byte[] xlsx = writer.tulisMengalir(
+                "Riwayat", "LAPORAN RIWAYAT", "SMP NEGERI 1 SKOOLIA", "Jl. Merdeka No. 1",
+                List.of("Dicetak pada: 21-12-2026 10:00"), List.of("No", "Keterangan"),
+                baris, null, null);
+
+        assertThat(dikirim).hasValue(total);
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            Sheet sheet = wb.getSheetAt(0);
+            // Teks panjang ada di baris ke-300 (setelah flush) → kolom tetap ikut melebar.
+            assertThat(sheet.getColumnWidth(2) / 256).isEqualTo(45);
+            // Baris awal yang sudah di-flush tidak ikut membengkak.
+            assertThat(sheet.getRow(6).getHeightInPoints()).isEqualTo(18f);
+            // Baris terakhir (data ke-300 → sheet row 305) meninggi karena teks dibungkus.
+            Row terakhir = sheet.getRow(5 + total);
+            assertThat(terakhir.getCell(2).getStringCellValue()).isEqualTo(panjang);
+            assertThat(terakhir.getHeightInPoints()).isGreaterThan(18f);
+        }
+    }
+
+    @Test
     @DisplayName("#569: tulisBagian (Per Siswa) memakai lebar dari isi dan baris meninggi")
     void tulisBagianLebarDanTinggi() throws Exception {
         String panjang = "Hitungan: (Isi Saldo Online + Isi Saldo Tunai) - Pengembalian Saldo Siswa";

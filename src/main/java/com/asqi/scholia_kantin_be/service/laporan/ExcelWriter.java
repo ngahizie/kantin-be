@@ -99,7 +99,7 @@ public class ExcelWriter {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = wb.createSheet(sanitasiNamaSheet(namaSheet));
             tulisIsi(wb, sheet, judulLaporan, namaSekolah, alamatSekolah, metadata, header,
-                    baris, barisTotal, catatanKaki, true);
+                    baris, barisTotal, catatanKaki, false);
             wb.write(out);
             return out.toByteArray();
         } catch (IOException e) {
@@ -136,7 +136,7 @@ public class ExcelWriter {
             // tulis (baris bisa iterable malas satu kali pakai), lalu ditetapkan
             // setelah semua baris ditulis (#571).
             tulisIsi(wb, sheet, judulLaporan, namaSekolah, alamatSekolah, metadata, header,
-                    baris, barisTotal, catatanKaki, false);
+                    baris, barisTotal, catatanKaki, true);
             wb.write(out);
             return out.toByteArray();
         } catch (IOException e) {
@@ -154,11 +154,16 @@ public class ExcelWriter {
      *
      * <p>Gaya sel dibuat dari {@code wb}, jadi satu set gaya dipakai ulang untuk
      * seluruh baris — penting agar jumlah style tidak meledak di berkas besar.
+     *
+     * @param streaming {@code true} untuk jalur {@link SXSSFWorkbook}: baris datang
+     *                  malas (satu lintasan) sehingga lebar kolom dilacak saat menulis
+     *                  lalu ditetapkan di akhir; {@code false} untuk jalur
+     *                  {@link XSSFWorkbook} yang isinya sudah di memori dan diukur di muka
      */
     private void tulisIsi(Workbook wb, Sheet sheet, String judulLaporan, String namaSekolah,
                           String alamatSekolah, List<String> metadata, List<String> header,
                           Iterable<List<Object>> baris, List<Object> barisTotal,
-                          String catatanKaki, boolean dariIsi) {
+                          String catatanKaki, boolean streaming) {
 
         // Kolom A sebagai padding sisi kiri (lebar 3.0 karakter = ~768 twips)
         sheet.setColumnWidth(0, 3 * 256);
@@ -174,12 +179,18 @@ public class ExcelWriter {
         // kolom diperbarui saat baris ditulis (satu lintasan) dan lebar final
         // ditetapkan di akhir — jadi iterable satu kali pakai tetap aman.
         int[] maksKolom = maksHeader(header, jumlahKolom);
-        int[] lebarKolom = dariIsi
-                ? hitungLebarKolom(header, jumlahKolom, baris)
-                : lebarDariMaks(maksKolom);
-        for (int c = 0; c < jumlahKolom; c++) {
-            sheet.setColumnWidth(startCol + c, lebarKolom[c] * 256);
+        int[] lebarKolom = streaming
+                ? lebarDariMaks(maksKolom)
+                : hitungLebarKolom(header, jumlahKolom, baris);
+        if (!streaming) {
+            for (int c = 0; c < jumlahKolom; c++) {
+                sheet.setColumnWidth(startCol + c, lebarKolom[c] * 256);
+            }
         }
+        // Perkiraan lebar sel gabungan (B..endCol). Di jalur streaming angka ini
+        // berbasis header (lebar final baru diketahui setelah semua baris ditulis),
+        // jadi tinggi baris merge (kop/metadata/catatan kaki) sengaja dihitung
+        // konservatif: bisa lebih tinggi dari perlu, tidak pernah terpotong.
         int lebarGabungan = 0;
         for (int c = 0; c < jumlahKolom; c++) {
             lebarGabungan += lebarKolom[c];
@@ -288,7 +299,7 @@ public class ExcelWriter {
                     isiSel(cell, val);
                     String teksSel = teksNilai(val);
                     if (c < lebarKolom.length) {
-                        if (!dariIsi) {
+                        if (streaming) {
                             lebarKolom[c] = perbaruiLebarStreaming(maksKolom, c, teksSel);
                         }
                         tinggiBarisData = Math.max(tinggiBarisData,
@@ -320,7 +331,7 @@ public class ExcelWriter {
                 isiSel(cell, val);
                 String teksSel = teksNilai(val);
                 if (c < lebarKolom.length) {
-                    if (!dariIsi) {
+                    if (streaming) {
                         lebarKolom[c] = perbaruiLebarStreaming(maksKolom, c, teksSel);
                     }
                     tinggiTotal = Math.max(tinggiTotal,
@@ -349,7 +360,7 @@ public class ExcelWriter {
         }
 
         // Streaming: lebar final ditetapkan setelah seluruh baris dibaca (#571).
-        if (!dariIsi) {
+        if (streaming) {
             for (int c = 0; c < jumlahKolom; c++) {
                 sheet.setColumnWidth(startCol + c, lebarKolom[c] * 256);
             }
