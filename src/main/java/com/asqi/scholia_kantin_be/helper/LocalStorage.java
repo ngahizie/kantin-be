@@ -1,5 +1,6 @@
 package com.asqi.scholia_kantin_be.helper;
 
+import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -168,8 +169,9 @@ public class LocalStorage {
     public InputStream viewFile(String objectName) throws Exception {
         validasiObjectName(objectName);
         Path filePath = rootDir.resolve(objectName);
-        if (!Files.exists(filePath)) {
-            throw new Exception("File tidak ditemukan di storage lokal: " + filePath);
+        if (!Files.isRegularFile(filePath)) {
+            // Berkas memang tidak ada → 404 (issue #575), bukan gangguan storage.
+            throw new NotFoundEntity("Berkas tidak ditemukan");
         }
         return new BufferedInputStream(Files.newInputStream(filePath));
     }

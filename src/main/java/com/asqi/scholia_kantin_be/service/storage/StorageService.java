@@ -2,6 +2,7 @@ package com.asqi.scholia_kantin_be.service.storage;
 
 import com.asqi.scholia_kantin_be.component.exception.InvalidOperationException;
 import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
+import com.asqi.scholia_kantin_be.component.exception.StorageUnavailableException;
 import com.asqi.scholia_kantin_be.dto.storage.UploadResponse;
 import com.asqi.scholia_kantin_be.helper.PathFotoStorage;
 import com.asqi.scholia_kantin_be.helper.S3Storage;
@@ -112,18 +113,28 @@ public class StorageService {
      * Path <b>wajib</b> ber-prefix {@code sekolah-<id>/} — selain itu dianggap
      * tidak ada (404 via {@code NotFoundEntity} di controller), sesuai aturan
      * emas data sekolah lain (PRD §11.4).
+     *
+     * <p>Objek yang tidak ada di storage juga dijawab 404 lewat
+     * {@link NotFoundEntity} (issue #575) — bukan 400/503 — karena bagi klien
+     * hasilnya sama: berkasnya memang tidak ada. Gangguan storage yang nyata
+     * (MinIO mati, kredensial salah, timeout) dijawab 503
+     * {@link StorageUnavailableException}.
      */
     public InputStream buka(Long sekolahId, String path) {
         String bersih = pathWajibMilikTenant(sekolahId, path);
         try {
             return storage.viewFile(bersih);
+        } catch (NotFoundEntity e) {
+            // Objek memang tidak ada → 404. Jangan dicatat ERROR: ini kondisi
+            // normal (mis. foto sudah diganti/dihapus), bukan gangguan server.
+            throw e;
         } catch (IllegalArgumentException e) {
             throw new InvalidOperationException(e.getMessage());
         } catch (Exception e) {
-            log.error("Gagal membaca berkas dari object storage (sekolah={}, path={})",
-                    sekolahId, bersih, e);
-            throw new InvalidOperationException(
-                    "Gagal membaca berkas dari penyimpanan. Periksa konfigurasi MinIO atau coba lagi.");
+            log.warn("Gagal membaca berkas dari object storage (sekolah={}, path={}): {}",
+                    sekolahId, bersih, e.getMessage());
+            throw new StorageUnavailableException(
+                    "Gagal membaca berkas dari penyimpanan. Silakan ulangi beberapa saat lagi.");
         }
     }
 

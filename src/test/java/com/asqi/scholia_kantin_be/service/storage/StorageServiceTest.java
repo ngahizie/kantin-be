@@ -2,6 +2,7 @@ package com.asqi.scholia_kantin_be.service.storage;
 
 import com.asqi.scholia_kantin_be.component.exception.InvalidOperationException;
 import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
+import com.asqi.scholia_kantin_be.component.exception.StorageUnavailableException;
 import com.asqi.scholia_kantin_be.dto.storage.UploadResponse;
 import com.asqi.scholia_kantin_be.helper.LocalStorage;
 import com.asqi.scholia_kantin_be.helper.S3Storage;
@@ -188,6 +189,37 @@ class StorageServiceTest {
         when(storage.viewFile("sekolah-7/menu/a.png")).thenReturn(is);
 
         assertThat(service.buka(7L, "sekolah-7/menu/a.png")).isSameAs(is);
+    }
+
+    @Test
+    @DisplayName("buka objek yang tidak ada di storage → 404, bukan 400 (#575)")
+    void bukaObjekTidakAdaJadi404() throws Exception {
+        when(storage.viewFile("sekolah-7/menu/hilang.png"))
+                .thenThrow(new NotFoundEntity("Berkas tidak ditemukan"));
+
+        assertThatThrownBy(() -> service.buka(7L, "sekolah-7/menu/hilang.png"))
+                .isInstanceOf(NotFoundEntity.class)
+                .hasMessage("Berkas tidak ditemukan");
+    }
+
+    @Test
+    @DisplayName("gangguan storage nyata → 503, bukan 400 (#575)")
+    void bukaGangguanStorageJadi503() throws Exception {
+        when(storage.viewFile("sekolah-7/menu/a.png"))
+                .thenThrow(new Exception("MinIO mati / timeout"));
+
+        assertThatThrownBy(() -> service.buka(7L, "sekolah-7/menu/a.png"))
+                .isInstanceOf(StorageUnavailableException.class)
+                .hasMessageContaining("penyimpanan")
+                .hasMessageNotContaining("MinIO");
+    }
+
+    @Test
+    @DisplayName("buka path kosong tetap 400 (#575)")
+    void bukaPathKosongTetap400() {
+        assertThatThrownBy(() -> service.buka(7L, "  "))
+                .isInstanceOf(InvalidOperationException.class)
+                .hasMessageContaining("wajib diisi");
     }
 
     @Test

@@ -159,10 +159,17 @@ public class GlobalExceptionHandler {
     // DOMAIN
     // ────────────────────────────────────────────────────────────────
 
-    /** Data tidak ada ATAU milik sekolah lain → 404 (PRD §11.4). */
+    /**
+     * Data tidak ada ATAU milik sekolah lain → 404 (PRD §11.4).
+     *
+     * <p>Tidak dicatat ERROR: 404 adalah kondisi normal (data memang tidak ada
+     * atau milik tenant lain), bukan kesalahan server. Sebelumnya setiap 404
+     * menulis log ERROR lewat {@code ErrorLogger} sehingga log dan metrik
+     * error naik tanpa gangguan nyata (issue #575).
+     */
     @ExceptionHandler(NotFoundEntity.class)
     public ResponseEntity<?> notFoundEntityExceptionHandler(NotFoundEntity e) {
-        ErrorLogger.printFilteredStackTrace(e);
+        log.debug("Data tidak ditemukan: {}", e.getMessage());
         return CommonResponse.noData(e.getMessage());
     }
 
@@ -338,6 +345,22 @@ public class GlobalExceptionHandler {
             metrikDatabaseSibuk.catat(MetrikDatabaseSibuk.JENIS_LAINNYA);
         }
         log.warn("Server sibuk: {}", ex.getMessage());
+        return CommonResponse.serviceUnavailable(ex.getMessage(), RETRY_AFTER_DETIK);
+    }
+
+    /**
+     * 503 karena penyimpanan berkas (MinIO/S3 atau disk lokal) tidak dapat
+     * diakses — issue #575.
+     *
+     * <p>Dulu kondisi ini jatuh ke 400 "Gagal membaca berkas dari penyimpanan"
+     * sehingga klien tidak bisa membedakan gangguan infrastruktur dari
+     * permintaan cacat maupun dari berkas yang memang tidak ada (404). Pesan
+     * generik dari service dipakai apa adanya; detail teknis hanya di log
+     * (WARN, bukan ERROR — ini gangguan sementara yang aman diulang).
+     */
+    @ExceptionHandler(StorageUnavailableException.class)
+    public ResponseEntity<?> handleStorageUnavailable(StorageUnavailableException ex) {
+        log.warn("Penyimpanan berkas tidak dapat diakses: {}", ex.getMessage());
         return CommonResponse.serviceUnavailable(ex.getMessage(), RETRY_AFTER_DETIK);
     }
 
