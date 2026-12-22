@@ -1,5 +1,6 @@
 package com.asqi.scholia_kantin_be.service.laporan;
 
+import com.asqi.scholia_kantin_be.helper.JamKantin;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFCellStyle;
@@ -530,6 +531,47 @@ class ExcelWriterTest {
             assertThat(dataPanjang.getCell(2).getStringCellValue()).isEqualTo(panjang);
             assertThat(dataPanjang.getCell(2).getCellStyle().getWrapText()).isTrue();
             assertThat(dataPanjang.getHeightInPoints()).isGreaterThan(18f);
+        }
+    }
+
+    @Test
+    @DisplayName("metadata bawaan memakai JamKantin (zona sekolah), bukan LocalDate.now() zona JVM")
+    void metadataBawaanMemakaiJamKantin() throws Exception {
+        JamKantin jam = new JamKantin("Pacific/Kiritimati"); // UTC+14, beda dengan zona JVM
+        ExcelWriter penulis = new ExcelWriter();
+        penulis.setJamKantin(jam);
+        String harapan = "Dicetak pada: " + jam.hariIni();
+
+        // Jalur metadata List kosong
+        byte[] xlsx = penulis.tulis(
+                "Penjualan",
+                "LAPORAN PENJUALAN",
+                "SMP NEGERI 1 SKOOLIA",
+                "Jl. Merdeka No. 1",
+                (List<String>) null,
+                List.of("No", "Nama Menu"),
+                List.of(List.of(1, "Nasi Goreng")),
+                null,
+                null
+        );
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            assertThat(wb.getSheetAt(0).getRow(4).getCell(1).getStringCellValue()).isEqualTo(harapan);
+        }
+
+        // Jalur metadata teks null (tulisBagian)
+        byte[] xlsxBagian = penulis.tulisBagian(
+                "Per Siswa",
+                "LAPORAN PER SISWA",
+                "SMP NEGERI 1 SKOOLIA",
+                "Jl. Merdeka No. 1",
+                null,
+                List.of(new ExcelWriter.Bagian(List.of("No", "Keterangan"),
+                        List.of(List.of(1, "Isi Saldo"))))
+        );
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(xlsxBagian))) {
+            assertThat(wb.getSheetAt(0).getRow(4).getCell(1).getStringCellValue()).isEqualTo(harapan);
         }
     }
 }
