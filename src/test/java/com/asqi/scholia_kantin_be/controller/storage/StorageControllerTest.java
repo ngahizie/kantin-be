@@ -1,5 +1,7 @@
 package com.asqi.scholia_kantin_be.controller.storage;
 
+import com.asqi.scholia_kantin_be.component.GlobalExceptionHandler;
+import com.asqi.scholia_kantin_be.config.ValidasiContractConfig;
 import com.asqi.scholia_kantin_be.dto.storage.UploadResponse;
 import com.asqi.scholia_kantin_be.security.IdentitasKantin;
 import com.asqi.scholia_kantin_be.security.TenantContext;
@@ -39,7 +41,9 @@ class StorageControllerTest {
     @BeforeEach
     void setUp() {
         storage = mock(StorageService.class);
-        mockMvc = MockMvcBuilders.standaloneSetup(new StorageController(storage)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new StorageController(storage))
+                .setControllerAdvice(new GlobalExceptionHandler(new ValidasiContractConfig(true)))
+                .build();
         TenantContext.set(IdentitasKantin.builder().userId("42").sekolahId(7L).build());
     }
 
@@ -67,6 +71,15 @@ class StorageControllerTest {
                 .andExpect(jsonPath("$.data.url").value("https://cdn.test/kantin/sekolah-7/menu/a.png"));
 
         verify(storage).unggah(eq(7L), eq("menu"), any());
+    }
+
+    @Test
+    @DisplayName("upload tanpa part file dijawab 400 menyebut bagian file, bukan 500 (#574)")
+    void uploadTanpaPartFileDijawab400() throws Exception {
+        mockMvc.perform(multipart("/api/storage/upload").param("folder", "menu"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value(containsString("file")));
     }
 
     @Test
