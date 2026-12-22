@@ -1,5 +1,6 @@
 package com.asqi.scholia_kantin_be.helper;
 
+import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -115,5 +116,14 @@ class LocalStorageTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> storage.viewFile("sekolah-1/a;rm.pdf"))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void berkasTidakAdaJadi404() {
+        // Issue #575: berkas yang memang tidak ada → NotFoundEntity (404),
+        // bukan exception generik yang jatuh ke 400/503.
+        assertThatThrownBy(() -> storage.viewFile("sekolah-1/menu/tidak-ada.png"))
+                .isInstanceOf(NotFoundEntity.class)
+                .hasMessage("Berkas tidak ditemukan");
     }
 }

@@ -17,6 +17,15 @@
 	<properties>
 		<!-- WAJIB 25 - parity admin-be (AGENTS.md §2, ENVIRONMENT.md §1). Jangan 21/26. -->
 		<java.version>25</java.version>
+		<!--
+			Override versi Tomcat yang dikelola Spring Boot 4.0.2 (11.0.15).
+			CVE-2026-118028 (CRITICAL, tomcat-embed-core < 11.0.29): RewriteValve
+			[F]/[G]/[R] rule matches. Spring Boot mendukung override lewat
+			properti `tomcat.version`, jadi stack tetap Spring Boot 4.0.2
+			(AGENTS.md §2 / ADR-0001) — hanya patch Tomcat yang naik.
+			Hapus properti ini bila suatu saat parent sudah mengelola >= 11.0.30.
+		-->
+		<tomcat.version>11.0.30</tomcat.version>
 		<testcontainers.version>1.21.3</testcontainers.version>
 		<!--
 			Versi API Docker untuk Testcontainers/docker-java.

@@ -1,5 +1,6 @@
 package com.asqi.scholia_kantin_be.helper;
 
+import com.asqi.scholia_kantin_be.component.exception.NotFoundEntity;
 import io.minio.BucketExistsArgs;
 import io.minio.GetObjectArgs;
 import io.minio.GetObjectResponse;
@@ -316,8 +317,18 @@ public class S3Storage {
                             .build()
             );
             return new BufferedInputStream(response);
+        } catch (ErrorResponseException e) {
+            // Objek memang tidak ada → 404, bukan gangguan storage (issue #575).
+            // MinIO/S3 memakai kode NoSuchKey; sebagian implementasi S3-compatible
+            // memakai NoSuchObject. Keduanya berarti "berkas tidak ada", bukan
+            // "MinIO bermasalah", sehingga tidak boleh dibungkus jadi 400/503.
+            String kode = e.errorResponse() != null ? e.errorResponse().code() : null;
+            if ("NoSuchKey".equals(kode) || "NoSuchObject".equals(kode)) {
+                throw new NotFoundEntity("Berkas tidak ditemukan");
+            }
+            throw new Exception("Gagal mengambil file dari MinIO: " + e.getMessage(), e);
         } catch (Exception e) {
-            throw new Exception("Gagal mengambil file dari MinIO: " + e.getMessage());
+            throw new Exception("Gagal mengambil file dari MinIO: " + e.getMessage(), e);
         }
     }
 }
