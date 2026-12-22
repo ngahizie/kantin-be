@@ -226,6 +226,29 @@ public class CommonResponse {
     }
 
     /**
+     * 405 — metode HTTP tidak didukung endpoint (issue #578). Header
+     * {@code Allow} diisi pemanggil (handler) karena daftar metode yang sah
+     * berasal dari exception Spring, bukan dari helper ini.
+     */
+    public static <T> ResponseEntity<Response<T>> methodNotAllowed(String message) {
+        Response<T> r = new Response<>();
+        r.setCode(405);
+        r.setMessage(message);
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(r);
+    }
+
+    /**
+     * 415 — {@code Content-Type} tidak didukung endpoint (issue #578). Header
+     * {@code Accept} diisi pemanggil (handler) dari daftar tipe yang sah.
+     */
+    public static <T> ResponseEntity<Response<T>> unsupportedMediaType(String message) {
+        Response<T> r = new Response<>();
+        r.setCode(415);
+        r.setMessage(message);
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(r);
+    }
+
+    /**
      * 429 — terlalu banyak permintaan (rate limit, SECURITY.md §7).
      *
      * <p>Klien disarankan menghormati header {@code Retry-After} yang

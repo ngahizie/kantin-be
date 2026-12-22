@@ -5,6 +5,7 @@ import com.asqi.scholia_kantin_be.component.metrics.MetrikDatabaseSibuk;
 import com.asqi.scholia_kantin_be.component.logging.ErrorLogger;
 import com.asqi.scholia_kantin_be.config.ValidasiContractConfig;
 import com.asqi.scholia_kantin_be.payload.response.CommonResponse;
+import com.asqi.scholia_kantin_be.payload.response.Response;
 import com.asqi.scholia_kantin_be.payload.response.SimpleResponse;
 import com.asqi.scholia_kantin_be.security.IdentitasKantin;
 import com.asqi.scholia_kantin_be.security.TenantContext;
@@ -20,7 +21,10 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
@@ -29,6 +33,8 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.method.ParameterValidationResult;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.ServletRequestBindingException;
@@ -48,6 +54,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Penanganan exception terpusat (parity {@code admin-be}, dengan perbaikan).
@@ -414,6 +421,47 @@ public class GlobalExceptionHandler {
     public ResponseEntity<?> maxUploadSizeExceededException(MaxUploadSizeExceededException ex) {
         return CommonResponse.badRequest(
                 "Jumlah upload file terlalu besar, harus kurang dari batas yang ditentukan");
+    }
+
+    /**
+     * Metode HTTP tidak didukung endpoint (issue #578), mis. {@code GET} ke
+     * endpoint {@code POST}. Sebelumnya jatuh ke fallback {@code Exception} →
+     * 500; {@code ExceptionHandlerExceptionResolver} berjalan sebelum resolver
+     * bawaan Spring sehingga pemetaan 405 bawaan tidak pernah tercapai.
+     *
+     * @param ex exception Spring yang membawa daftar metode yang sah
+     * @return 405 dengan header {@code Allow} bila daftar metode tersedia
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<?> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        ResponseEntity<Response<Object>> dasar = CommonResponse.methodNotAllowed(
+                "Metode HTTP tidak didukung untuk endpoint ini");
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(dasar.getStatusCode());
+        Set<HttpMethod> didukung = ex.getSupportedHttpMethods();
+        if (didukung != null && !didukung.isEmpty()) {
+            builder.allow(didukung.toArray(HttpMethod[]::new));
+        }
+        return builder.body(dasar.getBody());
+    }
+
+    /**
+     * {@code Content-Type} tidak didukung endpoint (issue #578), mis. body JSON
+     * dikirim ke endpoint {@code multipart/form-data}. Sebelumnya 500; sekarang
+     * 415 + header {@code Accept} berisi tipe yang sah.
+     *
+     * @param ex exception Spring yang membawa daftar tipe media yang sah
+     * @return 415 dengan header {@code Accept} bila daftar tipe tersedia
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<?> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex) {
+        ResponseEntity<Response<Object>> dasar = CommonResponse.unsupportedMediaType(
+                "Content-Type tidak didukung untuk endpoint ini");
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(dasar.getStatusCode());
+        List<MediaType> didukung = ex.getSupportedMediaTypes();
+        if (didukung != null && !didukung.isEmpty()) {
+            builder.header(HttpHeaders.ACCEPT, MediaType.toString(didukung));
+        }
+        return builder.body(dasar.getBody());
     }
 
     @ExceptionHandler(Exception.class)
