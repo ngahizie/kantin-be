@@ -38,6 +38,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.ArrayList;
@@ -119,6 +120,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<?> handleMissingParam(MissingServletRequestParameterException ex) {
         return CommonResponse.badRequest("Parameter wajib tidak ada: " + ex.getParameterName());
+    }
+
+    /**
+     * Part multipart wajib tidak dikirim (issue #574), mis. upload tanpa
+     * {@code file}. Exception ini turunan {@code ServletException}, bukan
+     * {@link ServletRequestBindingException}, jadi tanpa handler eksplisit ia
+     * jatuh ke fallback 500 + log ERROR padahal kesalahan permintaan klien.
+     */
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<?> handleMissingPart(MissingServletRequestPartException ex) {
+        return CommonResponse.badRequest("Bagian multipart wajib tidak ada: " + ex.getRequestPartName());
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
