@@ -15,6 +15,8 @@ import org.apache.poi.xssf.usermodel.XSSFCellStyle;
 import org.apache.poi.xssf.usermodel.XSSFColor;
 import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import com.asqi.scholia_kantin_be.helper.JamKantin;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
@@ -37,6 +39,24 @@ import java.util.List;
  */
 @Component
 public class ExcelWriter {
+
+    /**
+     * Sumber waktu sekolah untuk metadata bawaan {@code "Dicetak pada: ..."}.
+     *
+     * <p>Sebelumnya fallback memakai {@code LocalDate.now()} (zona JVM), padahal
+     * {@link JamKantin} adalah satu-satunya sumber waktu modul kantin (PRD §11.9,
+     * CONVENTIONS.md §4) dan {@code LaporanExportService} sudah memakai jam sekolah
+     * untuk metadata. Disuntik lewat setter opsional agar {@code new ExcelWriter()}
+     * di tes lama tetap jalan; tanpa suntikan dipakai zona bawaan JamKantin.
+     */
+    private JamKantin jam = new JamKantin("Asia/Jakarta");
+
+    @Autowired(required = false)
+    void setJamKantin(JamKantin jamKantin) {
+        if (jamKantin != null) {
+            this.jam = jamKantin;
+        }
+    }
 
     private static final byte[] RGB_NAVY = new byte[] {(byte) 18, (byte) 52, (byte) 99};        // #123463
     private static final byte[] RGB_ZEBRA = new byte[] {(byte) 240, (byte) 244, (byte) 251};    // #F0F4FB
@@ -253,7 +273,7 @@ public class ExcelWriter {
 
         // Baris 4+: metadata. Satu entri = satu baris.
         List<String> daftarMeta = (metadata == null || metadata.isEmpty())
-                ? List.of("Dicetak pada: " + java.time.LocalDate.now())
+                ? List.of("Dicetak pada: " + jam.hariIni())
                 : metadata;
         int r = 4;
         for (String teksMeta : daftarMeta) {
@@ -450,7 +470,7 @@ public class ExcelWriter {
             Row r3 = sheet.createRow(3);
             r3.setHeightInPoints(4f);
 
-            String teksMeta = metadataTeks != null ? metadataTeks : "Dicetak pada: " + java.time.LocalDate.now();
+            String teksMeta = metadataTeks != null ? metadataTeks : "Dicetak pada: " + jam.hariIni();
             Row r4 = sheet.createRow(4);
             r4.setHeightInPoints(tinggiBaris(teksMeta, lebarGabungan, 10f, 16f));
             Cell c4 = r4.createCell(startCol);
