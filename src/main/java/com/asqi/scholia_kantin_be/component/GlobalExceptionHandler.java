@@ -33,6 +33,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.method.ParameterValidationResult;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -466,6 +467,28 @@ public class GlobalExceptionHandler {
             builder.header(HttpHeaders.ACCEPT, MediaType.toString(didukung));
         }
         return builder.body(dasar.getBody());
+    }
+
+    /**
+     * {@code Accept} klien tidak bisa dipenuhi endpoint (issue #581), mis.
+     * {@code Accept: application/xml} ke endpoint JSON. Sebelumnya jatuh ke
+     * fallback {@code Exception}: tercatat ERROR palsu lewat {@link ErrorLogger},
+     * lalu upaya menulis body JSON memicu kegagalan negosiasi kedua sehingga
+     * {@code DefaultHandlerExceptionResolver} baru mengirim 406 body kosong.
+     *
+     * <p><b>Jangan menulis body di sini.</b> Negosiasi konten sudah gagal, jadi
+     * body apa pun (termasuk JSON) akan ditolak klien dan memicu exception
+     * kedua. Respons sengaja tanpa body; kontrak {@code {code,message,timestamp}}
+     * tidak berlaku untuk 406.
+     *
+     * @param ex exception Spring yang membawa daftar tipe yang bisa dihasilkan
+     * @return 406 tanpa body
+     */
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<?> handleMediaTypeNotAcceptable(HttpMediaTypeNotAcceptableException ex) {
+        log.warn("Accept klien tidak bisa dipenuhi endpoint: tipe didukung={}",
+                ex.getSupportedMediaTypes());
+        return ResponseEntity.status(HttpStatus.NOT_ACCEPTABLE).build();
     }
 
     @ExceptionHandler(Exception.class)
