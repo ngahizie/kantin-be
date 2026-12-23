@@ -36,6 +36,10 @@ vulnerabilities:
   - id: CVE-2026-108106
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
     expired_at: 2027-12-31
+  # CVE baru dari pembaruan Trivy DB 2026-12-23 — issue #583.
+  - id: CVE-2026-12860
+    statement: "Baseline #583 (Trivy DB 2026-12-23): bcprov-jdk18on 1.78 transitif via MinIO; upgrade dependency produksi butuh persetujuan (#455), stack dipatok ADR-0001; tinjau ulang tiap rilis"
+    expired_at: 2027-12-31
   - id: CVE-2026-13506
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
     expired_at: 2027-12-31
@@ -138,6 +142,9 @@ vulnerabilities:
   - id: CVE-2026-47884
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
     expired_at: 2027-12-31
+  - id: CVE-2026-47889
+    statement: "Baseline #583 (Trivy DB 2026-12-23): spring-web 7.0.3 ikut BOM Spring Boot 4.0.2; naik versi butuh ADR (#455, AGENTS.md §2); tinjau ulang tiap rilis"
+    expired_at: 2027-12-31
   - id: CVE-2026-47890
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
     expired_at: 2027-12-31
@@ -161,6 +168,9 @@ vulnerabilities:
     expired_at: 2027-12-31
   - id: CVE-2026-5598
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
+    expired_at: 2027-12-31
+  - id: CVE-2026-59414
+    statement: "Baseline #583 (Trivy DB 2026-12-23): spring-boot-security 4.0.2 ikut BOM; naik ke 4.0.10 butuh ADR (#455, AGENTS.md §2); tinjau ulang tiap rilis"
     expired_at: 2027-12-31
   - id: CVE-2026-65182
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"

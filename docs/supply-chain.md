@@ -38,6 +38,14 @@ Saat gate ini pertama dipakai, dependency dan image **sudah** membawa temuan
 HIGH/CRITICAL yang ada patch-nya. Baseline berisi **60 entri**: 59 CVE unik +
 1 advisory `GHSA-2m67-wjpj-xhg9`.
 
+**Ditambah 3 CVE baru (2026-12-23, issue #583)** yang masuk lewat pembaruan
+Trivy DB: `CVE-2026-12860` (bcprov-jdk18on 1.78, transitif via MinIO),
+`CVE-2026-47889` (spring-web 7.0.3, BOM Spring Boot), `CVE-2026-59414`
+(spring-boot-security 4.0.2, BOM Spring Boot). Total baseline kini **63 entri**:
+62 CVE unik + 1 advisory. Ketiganya butuh naik versi framework/dependency
+produksi → jalur ADR + persetujuan atasan (#455), jadi untuk sementara
+di-baseline agar gate tetap aktif dan tidak memblokir semua PR.
+
 Jumlah *baris* temuan lebih besar dari jumlah entri karena satu CVE bisa muncul
 di beberapa library. Pada run CI terakhir:
 
