@@ -35,7 +35,7 @@ sama) dan wajib dipantau lewat jadwal mingguan.
 ## Baseline utang lama (`.trivyignore.yaml`)
 
 Saat gate ini pertama dipakai, dependency dan image **sudah** membawa temuan
-HIGH/CRITICAL yang ada patch-nya. Baseline berisi **60 entri**: 59 CVE unik +
+HIGH/CRITICAL yang ada patch-nya. Baseline berisi **63 entri**: 62 CVE unik +
 1 advisory `GHSA-2m67-wjpj-xhg9`.
 
 Jumlah *baris* temuan lebih besar dari jumlah entri karena satu CVE bisa muncul

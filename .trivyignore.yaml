@@ -36,6 +36,9 @@ vulnerabilities:
   - id: CVE-2026-108106
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
     expired_at: 2027-12-31
+  - id: CVE-2026-12860
+    statement: "CVE baru 2026-12-23 (#583): bcprov 1.78→1.85 hanya lewat override dependency produksi, butuh persetujuan atasan; stack tetap ADR-0001"
+    expired_at: 2027-12-31
   - id: CVE-2026-13506
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
     expired_at: 2027-12-31
@@ -144,6 +147,9 @@ vulnerabilities:
   - id: CVE-2026-50010
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
     expired_at: 2027-12-31
+  - id: CVE-2026-47889
+    statement: "CVE baru 2026-12-23 (#583): spring-web 7.0.3→7.0.9 lewat Spring Boot 4.0.2→4.0.10, butuh ADR + persetujuan atasan; stack tetap ADR-0001"
+    expired_at: 2027-12-31
   - id: CVE-2026-53404
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
     expired_at: 2027-12-31
@@ -161,6 +167,9 @@ vulnerabilities:
     expired_at: 2027-12-31
   - id: CVE-2026-5598
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
+    expired_at: 2027-12-31
+  - id: CVE-2026-59414
+    statement: "CVE baru 2026-12-23 (#583): spring-boot-security 4.0.2→4.0.10 lewat Spring Boot, butuh ADR + persetujuan atasan; stack tetap ADR-0001"
     expired_at: 2027-12-31
   - id: CVE-2026-65182
     statement: "Diterima saat gate #440 dipakai: stack dipatok AGENTS.md §2/ADR-0001; tinjau ulang tiap rilis"
