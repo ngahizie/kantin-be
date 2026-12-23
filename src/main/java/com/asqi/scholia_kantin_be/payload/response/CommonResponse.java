@@ -18,7 +18,7 @@ import java.util.Map;
  * klien tidak bisa membedakan sukses vs gagal dari status HTTP saja. Di kantin-be:
  * <ul>
  *   <li>{@code success/data/paginated} → <b>HTTP 200</b>.</li>
- *   <li>Seluruh error → <b>HTTP status yang sesuai</b> (400/401/403/404/409/429/500)
+ *   <li>Seluruh error → <b>HTTP status yang sesuai</b> (400/401/403/404/405/409/415/429/500)
  *       dengan {@code code} yang sama di body, plus {@code message} dan
  *       {@code timestamp}. FE tetap bisa membaca {@code body.code}.</li>
  * </ul>
@@ -232,7 +232,7 @@ public class CommonResponse {
      */
     public static <T> ResponseEntity<Response<T>> methodNotAllowed(String message) {
         Response<T> r = new Response<>();
-        r.setCode(405);
+        r.setResponseCode(ResponseCode.METHOD_NOT_ALLOWED);
         r.setMessage(message);
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(r);
     }
@@ -243,7 +243,7 @@ public class CommonResponse {
      */
     public static <T> ResponseEntity<Response<T>> unsupportedMediaType(String message) {
         Response<T> r = new Response<>();
-        r.setCode(415);
+        r.setResponseCode(ResponseCode.UNSUPPORTED_MEDIA_TYPE);
         r.setMessage(message);
         return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(r);
     }

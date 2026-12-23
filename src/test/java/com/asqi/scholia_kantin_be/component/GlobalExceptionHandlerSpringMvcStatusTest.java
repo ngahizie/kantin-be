@@ -2,6 +2,7 @@ package com.asqi.scholia_kantin_be.component;
 
 import com.asqi.scholia_kantin_be.config.ValidasiContractConfig;
 import com.asqi.scholia_kantin_be.controller.storage.StorageController;
+import com.asqi.scholia_kantin_be.payload.response.Response;
 import com.asqi.scholia_kantin_be.security.IdentitasKantin;
 import com.asqi.scholia_kantin_be.security.TenantContext;
 import com.asqi.scholia_kantin_be.service.storage.StorageService;
@@ -9,11 +10,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
@@ -38,13 +43,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class GlobalExceptionHandlerSpringMvcStatusTest {
 
     private StorageService storage;
+    private GlobalExceptionHandler handler;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         storage = mock(StorageService.class);
+        handler = new GlobalExceptionHandler(new ValidasiContractConfig(true));
         mockMvc = MockMvcBuilders.standaloneSetup(new StorageController(storage))
-                .setControllerAdvice(new GlobalExceptionHandler(new ValidasiContractConfig(true)))
+                .setControllerAdvice(handler)
                 .build();
         TenantContext.set(IdentitasKantin.builder().userId("42").sekolahId(7L).build());
     }
@@ -76,6 +83,18 @@ class GlobalExceptionHandlerSpringMvcStatusTest {
                 .andExpect(jsonPath("$.code").value(415))
                 .andExpect(jsonPath("$.message").value(containsString("Content-Type tidak didukung")))
                 .andExpect(jsonPath("$.message").value(not(containsString("kesalahan pada server"))));
+    }
+
+    @Test
+    @DisplayName("exception 405 tanpa daftar metode → tetap 405, tanpa NPE, tanpa Allow")
+    void metodeTidakDidukungTanpaDaftarMetode() {
+        ResponseEntity<?> hasil = handler.handleMethodNotSupported(
+                new HttpRequestMethodNotSupportedException("GET"));
+
+        assertThat(hasil.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+        assertThat(hasil.getHeaders().getAllow()).isNullOrEmpty();
+        assertThat(hasil.getBody()).isInstanceOf(Response.class);
+        assertThat(((Response<?>) hasil.getBody()).getCode()).isEqualTo(405);
     }
 
     @Test

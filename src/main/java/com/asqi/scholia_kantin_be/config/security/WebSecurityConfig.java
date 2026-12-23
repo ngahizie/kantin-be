@@ -236,8 +236,12 @@ public class WebSecurityConfig {
         // #508: header kuota rate limit hanya bisa dibaca FE (beda origin) bila
         // diekspos di sini — tanpa ini browser menyembunyikannya walau server
         // mengirimnya. Retry-After juga tidak termasuk safelisted response header.
+        // #578/#579: Allow (405) dan Accept (415) sama-sama bukan safelisted
+        // response header, jadi ikut diekspos agar FE bisa membaca daftar
+        // metode/tipe yang sah saat menerima 405/415.
         config.setExposedHeaders(List.of("X-Request-Id", "X-RateLimit-Limit",
-                "X-RateLimit-Remaining", "Retry-After", "Content-Disposition"));
+                "X-RateLimit-Remaining", "Retry-After", "Content-Disposition",
+                "Allow", "Accept"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

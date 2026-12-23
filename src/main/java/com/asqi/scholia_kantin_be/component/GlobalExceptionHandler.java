@@ -438,6 +438,10 @@ public class GlobalExceptionHandler {
                 "Metode HTTP tidak didukung untuk endpoint ini");
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(dasar.getStatusCode());
         Set<HttpMethod> didukung = ex.getSupportedHttpMethods();
+        // Paritas DefaultHandlerExceptionResolver Spring: bila exception tidak
+        // membawa daftar metode (mis. dibuat manual tanpa daftar), header Allow
+        // tidak bisa disusun. Jalur normal selalu membawa daftar dari
+        // RequestMappingHandlerMapping sehingga 405 tetap menyertakan Allow.
         if (didukung != null && !didukung.isEmpty()) {
             builder.allow(didukung.toArray(HttpMethod[]::new));
         }
