@@ -43,6 +43,21 @@ public class PemeriksaTopologiDatabase {
 
         // 1) Pelanggaran: menunjuk DB modul lain.
         List<String> dilarang = properties.getDbDilarang();
+        // Daftar kosong (mis. KANTIN_TOPOLOGI_DB_DILARANG= dari .env.example yang
+        // menimpa default properties) membuat penjaga ini tidak pernah mendeteksi
+        // apa pun. Di produksi (enforce=true) itu harus menggagalkan start, bukan
+        // diam-diam lolos.
+        boolean daftarKosong = dilarang == null || dilarang.stream()
+                .allMatch(d -> d == null || d.isBlank());
+        if (daftarKosong) {
+            String pesan = "Topologi DB: daftar DB terlarang (kantin.topologi.db-dilarang) KOSONG — "
+                    + "penjaga ADR-0010/Q11 tidak bisa mendeteksi pelanggaran. Isi daftarnya "
+                    + "(mis. admin_db) atau matikan kantin.topologi.enforce.";
+            if (properties.isEnforce()) {
+                throw new IllegalStateException(pesan);
+            }
+            log.warn("{}. (enforce=false → hanya peringatan)", pesan);
+        }
         if (namaDb != null && dilarang != null && dilarang.stream()
                 .anyMatch(d -> d != null && d.equalsIgnoreCase(namaDb))) {
             String pesan = "Topologi DB MELANGGAR ADR-0010/Q11: kantin-be menunjuk database '"

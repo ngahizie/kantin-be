@@ -92,6 +92,41 @@ class PemeriksaTopologiDatabaseTest {
     }
 
     @Test
+    @DisplayName("enforce=true + daftar db-dilarang kosong → start DIGAGALKAN (fail-closed)")
+    void daftarKosongDenganEnforceGagal() {
+        TopologiProperties p = props(true, "");
+        p.setDbDilarang(List.of());
+        var pemeriksa = new PemeriksaTopologiDatabase(
+                p, env("jdbc:postgresql://localhost:5432/kantin_db"));
+
+        assertThatThrownBy(pemeriksa::periksa)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("KOSONG");
+    }
+
+    @Test
+    @DisplayName("enforce=false + daftar kosong → hanya peringatan, tidak menggagalkan start")
+    void daftarKosongTanpaEnforce() {
+        TopologiProperties p = props(false, "");
+        p.setDbDilarang(List.of("  ", ""));
+        var pemeriksa = new PemeriksaTopologiDatabase(
+                p, env("jdbc:postgresql://localhost:5432/admin_db"));
+
+        assertThatCode(pemeriksa::periksa).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("daftar berisi hanya entri kosong dianggap kosong (enforce=true → gagal)")
+    void daftarEntriKosongGagal() {
+        TopologiProperties p = props(true, "");
+        p.setDbDilarang(List.of(""));
+        var pemeriksa = new PemeriksaTopologiDatabase(
+                p, env("jdbc:postgresql://localhost:5432/kantin_db"));
+
+        assertThatThrownBy(pemeriksa::periksa).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     @DisplayName("default db-dilarang memuat admin_db")
     void defaultDaftarDilarang() {
         assertThat(new TopologiProperties().getDbDilarang()).contains("admin_db");
