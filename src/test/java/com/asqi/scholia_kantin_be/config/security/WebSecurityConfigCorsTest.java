@@ -58,6 +58,14 @@ class WebSecurityConfigCorsTest {
     }
 
     @Test
+    @DisplayName("#578 — header Allow (405) & Accept (415) terbaca FE")
+    void headerMetodeDanMediaTypeDiekspos() {
+        CorsConfiguration cors = konfigurasiUntuk("/api/storage/upload");
+
+        assertThat(cors.getExposedHeaders()).contains("Allow", "Accept");
+    }
+
+    @Test
     @DisplayName("origin tetap daftar eksplisit, bukan wildcard")
     void originEksplisit() {
         CorsConfiguration cors = konfigurasiUntuk("/api/kasir/tap");
